@@ -9,6 +9,8 @@ import {
 	type StepContext,
 	type TextStep,
 } from './cleanup';
+import { AssetRegistry } from './assets';
+import { convertEmbedsStep } from './embeds';
 import { pageFrontmatter, pageTitle, stripFrontmatter } from './frontmatter';
 import { splitSegments } from './segments';
 import type { ConvertInput, ConvertResult, DegradationKind } from './types';
@@ -16,9 +18,17 @@ import type { ConvertInput, ConvertResult, DegradationKind } from './types';
 /**
  * Steps every text segment goes through, in order. Inline code is already hidden behind placeholders
  * when they run, so they never see code spans. Fenced code blocks skip them entirely.
- * Later tasks insert steps here (embeds after comment removal, callouts and links after math).
+ * Embeds come right after comment removal (a commented-out embed must not register an asset) and hide
+ * what they write from the later steps. Later tasks insert callouts and links after math.
  */
-const TEXT_STEPS: TextStep[] = [removeComments, convertBlockMath, convertInlineMath, unwrapHighlights, removeBlockIds];
+const TEXT_STEPS: TextStep[] = [
+	removeComments,
+	convertEmbedsStep,
+	convertBlockMath,
+	convertInlineMath,
+	unwrapHighlights,
+	removeBlockIds,
+];
 
 const SPECIAL_FENCES: Record<string, DegradationKind> = {
 	mermaid: 'diagram',
@@ -26,11 +36,11 @@ const SPECIAL_FENCES: Record<string, DegradationKind> = {
 	dataviewjs: 'dataview',
 };
 
-function convertTextSegment(text: string, count: StepContext['count']): string {
+function convertTextSegment(text: string, base: Omit<StepContext, 'stash'>): string {
 	const stash = Stash.forText(text);
 	// Without a free placeholder character nothing can be hidden safely; never let the segment through unprocessed.
 	if (!stash) throw new Error('Cannot convert this note: too many private-use characters');
-	const ctx: StepContext = { count, stash: (value) => stash.put(value) };
+	const ctx: StepContext = { ...base, stash: (value) => stash.put(value) };
 	let current = protectInlineCode(text, stash);
 	for (const step of TEXT_STEPS) current = step(current, ctx);
 	return stash.restore(current);
@@ -42,6 +52,8 @@ export function convertNote(input: ConvertInput): ConvertResult {
 		degradations[kind] = (degradations[kind] ?? 0) + 1;
 	};
 
+	const assets = new AssetRegistry();
+	const base = { count, resolver: input.resolver, assets };
 	const text = input.text.replace(/\r\n?/g, '\n');
 	const lines: string[] = [];
 	for (const segment of splitSegments(stripFrontmatter(text))) {
@@ -50,14 +62,14 @@ export function convertNote(input: ConvertInput): ConvertResult {
 			if (kind) count(kind);
 			lines.push(...segment.lines);
 		} else {
-			lines.push(...convertTextSegment(segment.lines.join('\n'), count).split('\n'));
+			lines.push(...convertTextSegment(segment.lines.join('\n'), base).split('\n'));
 		}
 	}
 
 	return {
 		markdown: pageFrontmatter(input.properties) + lines.join('\n'),
 		title: pageTitle(input.properties, input.fileBasename),
-		assets: [],
+		assets: assets.list(),
 		degradations,
 	};
 }

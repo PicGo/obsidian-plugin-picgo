@@ -1,8 +1,13 @@
-import type { DegradationKind } from './types';
+import type { AssetRegistry } from './assets';
+import type { DegradationKind, LinkResolver } from './types';
 
 /** What every text step can do besides returning new text. */
 export interface StepContext {
 	count(kind: DegradationKind): void;
+	/** Shared by every segment of one note. */
+	resolver: LinkResolver;
+	/** One registry per note: a file used in several segments is registered once. */
+	assets: AssetRegistry;
 	/** Hides `text` from every later step; it is put back verbatim when the segment is finished. */
 	stash(text: string): string;
 }
