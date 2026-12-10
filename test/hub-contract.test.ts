@@ -46,6 +46,10 @@ const FILES: Record<string, string> = {
 	'emoji 😀.png': 'pics/emoji 😀.png',
 	'%E4%B8%AD.png': 'pics/%E4%B8%AD.png',
 	'pics/relative.png': 'pics/relative.png',
+	'./pics/shot#1.png': 'pics/shot#1.png',
+	'pics/shot#1.png': 'pics/shot#1.png',
+	'pics/what?.png': 'pics/what?.png',
+	'pics/colon:name.png': 'pics/colon:name.png',
 	'a b.png': 'a b.png',
 	'v.mp4': 'media/v.mp4',
 	'a.mp3': 'media/a.mp3',
@@ -128,6 +132,7 @@ describe.skipIf(!hubAvailable)('Hub page compiler contract', () => {
 			expect(names).toContain(name);
 		}
 		expect(names.filter((name) => name === 'x.png')).toHaveLength(2);
+		expect(names).toContain('shot#1.png');
 		expect(names).not.toContain('doc.pdf');
 		expect(names.filter((name) => name === 'img.png')).toHaveLength(1);
 	});

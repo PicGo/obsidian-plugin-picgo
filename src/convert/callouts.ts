@@ -38,7 +38,8 @@ export const CALLOUT_TYPE_MAP: Record<string, AlertType> = {
 const QUOTE_PREFIX = /^ {0,3}(?:>[ \t]?)+/;
 const ONE_LEVEL = /^ {0,3}>[ \t]?/;
 // `[!type]`, an optional `-` / `+` (foldable), an optional title.
-const MARKER = /^[ \t]*\[!([^\]\s]+)\]([+-])?(?:[ \t]+(.*))?$/;
+// Indented 4+ columns after `>` it is indented code, not a marker.
+const MARKER = /^ {0,3}\[!([^\]\s]+)\]([+-])?(?:[ \t]+(.*))?$/;
 
 function alertType(type: string): AlertType {
 	const key = type.toLowerCase();

@@ -1,43 +1,299 @@
-/** A fence segment is kept verbatim, including its opening and closing lines. */
-export type Segment = { type: 'text'; lines: string[] } | { type: 'fence'; info: string; lines: string[] };
+import { findCodeSpans, isHeadingLine } from './inline-syntax';
+
+/**
+ * A fence segment is kept verbatim, including its opening and closing lines.
+ * In a text segment `protectedLines` maps a line index to the length of its container prefix (`> `, list
+ * indentation): the rest of such a line is fenced code inside a quote or a list item and must not be touched.
+ */
+export type Segment =
+	| { type: 'text'; lines: string[]; protectedLines?: Map<number, number> }
+	| { type: 'fence'; info: string; lines: string[] };
 
 export const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 export const FENCE_CLOSE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/;
 
-/** Splits a note body into text segments and fenced code blocks (``` and ~~~). */
-export function splitSegments(body: string): Segment[] {
-	const segments: Segment[] = [];
-	let text: string[] = [];
-	let fence: { char: string; length: number; info: string; lines: string[] } | null = null;
+interface FenceOpen {
+	char: string;
+	length: number;
+	info: string;
+}
 
+function fenceOpenOf(content: string): FenceOpen | null {
+	const open = FENCE_OPEN.exec(content);
+	const marker = open?.[1];
+	if (!marker) return null;
+	const info = (open?.[2] ?? '').trim();
+	// A backtick fence cannot have a backtick in its info string.
+	if (marker.startsWith('`') && info.includes('`')) return null;
+	return { char: marker.charAt(0), length: marker.length, info };
+}
+
+function closesFence(content: string, fence: FenceOpen): boolean {
+	const close = FENCE_CLOSE.exec(content)?.[1];
+	return close !== undefined && close.startsWith(fence.char) && close.length >= fence.length;
+}
+
+const BLANK = /^[ \t]*$/;
+
+/** Index after `levels` quote markers (`>` plus one optional blank), or null when the line has fewer. */
+function quoteEnd(line: string, levels: number): number | null {
+	let at = 0;
+	while (at < 3 && line[at] === ' ') at++;
+	for (let level = 0; level < levels; level++) {
+		if (line[at] !== '>') return null;
+		at++;
+		if (line[at] === ' ' || line[at] === '\t') at++;
+	}
+	return at;
+}
+
+function quoteDepth(line: string): number {
+	let depth = 0;
+	while (quoteEnd(line, depth + 1) !== null) depth++;
+	return depth;
+}
+
+interface CodeBlock {
+	end: number;
+	info: string;
+	/** A fence at the top level; otherwise a fence inside a quote or a list item. */
+	top: boolean;
+	/** Container fences: the prefix length of each line from the opening one. */
+	prefixes: number[];
+}
+
+function leadingWidth(line: string): { chars: number; width: number } {
+	let chars = 0;
+	let width = 0;
+	while (line[chars] === ' ' || line[chars] === '\t') {
+		width += line[chars] === '\t' ? 4 : 1;
+		chars++;
+	}
+	return { chars, width };
+}
+
+const LIST_MARKER = /^(?:[-*+]|\d{1,9}[.)])( {1,4}|\t)(?=\S)/;
+
+function isListItem(line: string): boolean {
+	return LIST_MARKER.test(line.slice(leadingWidth(line).chars));
+}
+
+function listFence(lines: string[], i: number, inList: boolean): CodeBlock | null {
+	const line = lines[i] ?? '';
+	const lead = leadingWidth(line);
+	let open: FenceOpen | null = null;
+	let indent = lead.width;
+	let firstPrefix = lead.chars;
+	const marker = LIST_MARKER.exec(line.slice(lead.chars));
+	if (marker) {
+		firstPrefix = lead.chars + marker[0].length;
+		open = fenceOpenOf(line.slice(firstPrefix));
+		indent = lead.width + marker[0].length;
+	} else if (inList && lead.width >= 4) {
+		open = fenceOpenOf(line.slice(lead.chars));
+	}
+	if (!open) return null;
+
+	const prefixes = [firstPrefix];
+	let end = i;
+	for (let j = i + 1; j < lines.length; j++) {
+		const next = lines[j] ?? '';
+		if (BLANK.test(next)) {
+			prefixes.push(next.length);
+			continue;
+		}
+		const nextLead = leadingWidth(next);
+		if (nextLead.width < indent) break;
+		const prefix = Math.min(nextLead.chars, indent);
+		prefixes.push(prefix);
+		end = j;
+		if (nextLead.width - indent <= 3 && closesFence(next.slice(nextLead.chars), open)) break;
+	}
+	return { end, info: open.info, top: false, prefixes: prefixes.slice(0, end - i + 1) };
+}
+
+function quoteFence(lines: string[], i: number): CodeBlock | null {
+	const line = lines[i] ?? '';
+	const depth = quoteDepth(line);
+	if (depth === 0) return null;
+	const first = quoteEnd(line, depth) ?? 0;
+	const open = fenceOpenOf(line.slice(first));
+	if (!open) return null;
+
+	const prefixes = [first];
+	let end = i;
+	for (let j = i + 1; j < lines.length; j++) {
+		const next = lines[j] ?? '';
+		const prefix = quoteEnd(next, depth);
+		if (prefix === null) break;
+		prefixes.push(prefix);
+		end = j;
+		if (closesFence(next.slice(prefix), open)) break;
+	}
+	return { end, info: open.info, top: false, prefixes };
+}
+
+function matchCodeBlock(lines: string[], i: number, inList: boolean): CodeBlock | null {
+	const line = lines[i] ?? '';
+	const open = fenceOpenOf(line);
+	if (open) {
+		let end = lines.length - 1;
+		for (let j = i + 1; j < lines.length; j++) {
+			if (closesFence(lines[j] ?? '', open)) {
+				end = j;
+				break;
+			}
+		}
+		return { end, info: open.info, top: true, prefixes: [] };
+	}
+	return quoteFence(lines, i) ?? listFence(lines, i, inList);
+}
+
+/** Lines that end a paragraph for inline code purposes without being part of one. */
+function startsFenceLine(line: string): boolean {
+	return fenceOpenOf(line) !== null || (quoteDepth(line) > 0 && fenceOpenOf(line.slice(quoteEnd(line, quoteDepth(line)) ?? 0)) !== null);
+}
+
+/**
+ * Splits a note body into text segments and fenced code blocks (``` and ~~~) and removes the comments
+ * (`%%…%%`, `<!-- … -->`) of the text on the way. Comments and code are read in one pass, so a fence
+ * inside a comment does not open code and a backtick inside a comment cannot hide the start of one.
+ * A comment runs to its closing mark, or to the end of the note when it is never closed.
+ * Fences inside quotes and list items stay in the text segment, their lines listed in `protectedLines`.
+ */
+export function splitSegments(body: string, onComment: () => void = () => undefined): Segment[] {
+	const lines = body.split('\n');
+	const lineStart: number[] = [];
+	let offset = 0;
+	for (const line of lines) {
+		lineStart.push(offset);
+		offset += line.length + 1;
+	}
+
+	const segments: Segment[] = [];
+	let textLines: string[] = [];
+	let protectedLines = new Map<number, number>();
 	const flushText = () => {
-		if (text.length > 0) segments.push({ type: 'text', lines: text });
-		text = [];
+		if (textLines.length === 0) return;
+		const segment: Segment = { type: 'text', lines: textLines };
+		if (protectedLines.size > 0) segment.protectedLines = protectedLines;
+		segments.push(segment);
+		textLines = [];
+		protectedLines = new Map();
 	};
 
-	for (const line of body.split('\n')) {
-		if (fence) {
-			fence.lines.push(line);
-			const close = FENCE_CLOSE.exec(line)?.[1];
-			if (close && close.startsWith(fence.char) && close.length >= fence.length) {
-				segments.push({ type: 'fence', info: fence.info, lines: fence.lines });
-				fence = null;
+	let current = '';
+	let comment: string | null = null;
+	let inList = false;
+	// Code spans of the paragraph being read, as absolute offsets into `body`.
+	let spans: [number, number][] = [];
+	let spanIndex = 0;
+	let regionEnd = 0;
+
+	const startRegion = (line: number, column: number) => {
+		let end = line + 1;
+		if (!BLANK.test(lines[line] ?? '') && !isHeadingLine(lines[line] ?? '')) {
+			while (end < lines.length) {
+				const next = lines[end] ?? '';
+				if (BLANK.test(next) || isHeadingLine(next) || startsFenceLine(next)) break;
+				end++;
 			}
-			continue;
 		}
-		const open = FENCE_OPEN.exec(line);
-		const marker = open?.[1];
-		const info = (open?.[2] ?? '').trim();
-		// A backtick fence cannot have a backtick in its info string.
-		if (marker && !(marker.startsWith('`') && info.includes('`'))) {
-			flushText();
-			fence = { char: marker.charAt(0), length: marker.length, info, lines: [line] };
-			continue;
+		const from = (lineStart[line] ?? 0) + column;
+		const to = (lineStart[end - 1] ?? 0) + (lines[end - 1] ?? '').length;
+		spans = findCodeSpans(body.slice(from, to)).map(([a, b]) => [a + from, b + from]);
+		spanIndex = 0;
+		regionEnd = end;
+	};
+	const spanAt = (position: number): [number, number] | null => {
+		while (spanIndex < spans.length && (spans[spanIndex]?.[1] ?? 0) <= position) spanIndex++;
+		const span = spans[spanIndex];
+		return span && span[0] <= position ? span : null;
+	};
+
+	for (let i = 0; i < lines.length; i++) {
+		const line = lines[i] ?? '';
+		const base = lineStart[i] ?? 0;
+
+		if (comment === null && !(i < regionEnd && spanAt(base))) {
+			const block = matchCodeBlock(lines, i, inList);
+			if (block) {
+				if (block.top) {
+					flushText();
+					segments.push({ type: 'fence', info: block.info, lines: lines.slice(i, block.end + 1) });
+					inList = false;
+				} else {
+					block.prefixes.forEach((prefix, k) => {
+						protectedLines.set(textLines.length + k, prefix);
+					});
+					textLines.push(...lines.slice(i, block.end + 1));
+				}
+				i = block.end;
+				continue;
+			}
+			if (isListItem(line)) inList = true;
+			else if (!BLANK.test(line) && leadingWidth(line).width === 0) inList = false;
 		}
-		text.push(line);
+
+		let column = 0;
+		let percent = line.indexOf('%%');
+		let html = line.indexOf('<!--');
+		while (column < line.length) {
+			if (comment !== null) {
+				const at = line.indexOf(comment, column);
+				if (at === -1) {
+					column = line.length;
+					break;
+				}
+				column = at + comment.length;
+				comment = null;
+				// Code spans are read again from here: none may start inside the comment.
+				regionEnd = 0;
+				continue;
+			}
+			if (i >= regionEnd) startRegion(i, column);
+			if (percent !== -1 && percent < column) percent = line.indexOf('%%', column);
+			if (html !== -1 && html < column) html = line.indexOf('<!--', column);
+
+			const inside = spanAt(base + column);
+			if (inside) {
+				const stop = Math.min(inside[1] - base, line.length);
+				current += line.slice(column, stop);
+				column = stop;
+				continue;
+			}
+			const next = spanAt(base + column) ?? spans[spanIndex];
+			const spanStart = next && next[0] - base < line.length ? next[0] - base : -1;
+			const marks = [percent, html].filter((position) => position !== -1);
+			const mark = marks.length > 0 ? Math.min(...marks) : -1;
+			if (spanStart !== -1 && (mark === -1 || spanStart < mark)) {
+				current += line.slice(column, spanStart);
+				column = spanStart;
+				continue;
+			}
+			if (mark === -1) {
+				current += line.slice(column);
+				column = line.length;
+				break;
+			}
+			current += line.slice(column, mark);
+			onComment();
+			if (mark === percent) {
+				comment = '%%';
+				column = mark + 2;
+			} else {
+				comment = '-->';
+				column = mark + 4;
+			}
+		}
+
+		// A comment that runs over the end of the line takes the line break with it.
+		if (comment === null) {
+			textLines.push(current);
+			current = '';
+		}
 	}
+	if (comment !== null) textLines.push(current);
 	flushText();
-	// An unclosed fence runs to the end of the note.
-	if (fence) segments.push({ type: 'fence', info: fence.info, lines: fence.lines });
 	return segments;
 }

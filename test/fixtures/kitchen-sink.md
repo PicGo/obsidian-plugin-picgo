@@ -112,6 +112,32 @@ Markdown image form, the only way to reach names with brackets:
 
 ![missing alt](nowhere/missing.png)
 
+### Legal Markdown image forms
+
+![a [b]](img.png)
+
+![图][pic]
+
+![pic][]
+
+![pic]
+
+[pic]: img.png
+
+\\![escaped backslash](dir1/x.png)
+
+![percent hash](./pics/shot%231.png)
+
+![percent question](pics/what%3F.png)
+
+![percent colon](pics/colon%3Aname.png)
+
+| Image | Text |
+| - | - |
+| ![[img.png\|300]] | cell |
+
+[web](https://example.com/==token==)
+
 ## Audio, video, other files
 
 ![[v.mp4]]

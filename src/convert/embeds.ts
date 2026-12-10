@@ -1,5 +1,6 @@
 import { markdownHref, type AssetRegistry } from './assets';
 import type { StepContext, TextStep } from './cleanup';
+import { bracketPairs, decodePath, isEscapedAt, normalizeLabel, parseInlineTarget, unescapePipes } from './inline-syntax';
 import { assetKind } from './media-types';
 import type { DegradationKind, LinkResolver, ResolvedFile } from './types';
 
@@ -9,6 +10,8 @@ export interface EmbedContext {
 	count(kind: DegradationKind): void;
 	/** Hides generated Markdown from later steps. Without it the text is returned as is. */
 	stash?(text: string): string;
+	/** Link reference definitions of the note (normalized label -> target as typed), for `![alt][ref]`. */
+	references?: ReadonlyMap<string, string>;
 }
 
 export interface EmbedLine {
@@ -19,9 +22,7 @@ export interface EmbedLine {
 	standalone: boolean;
 }
 
-// `![[target|size or alias]]` (group 1) or `![alt](target "title")` (groups 2 and 3).
-const EMBED =
-	/!\[\[([^[\]\n]+)\]\]|!\[((?:\\.|[^[\]\\\n])*)\]\(\s*(<[^<>\n]*>|(?:[^()\s]|\([^()\s]*\))*)(?:\s+(?:"[^"\n]*"|'[^'\n]*'))?\s*\)/g;
+const WIKI_EMBED = /!\[\[([^[\]\n]+)\]\]/y;
 const SIZE = /^\d+(?:x\d+)?$/;
 const EXTERNAL_URL = /^https?:\/\//i;
 const OTHER_TARGET = /^(?:[a-z][a-z0-9+.-]*:|\/)/i;
@@ -33,14 +34,6 @@ interface Outcome {
 
 function escapeBrackets(text: string): string {
 	return text.replace(/[[\]]/g, '\\$&');
-}
-
-function safeDecodeUri(text: string): string {
-	try {
-		return decodeURI(text);
-	} catch {
-		return text;
-	}
 }
 
 function baseName(path: string): string {
@@ -88,7 +81,7 @@ function describeFile(
 }
 
 function convertWikiEmbed(inner: string, ctx: EmbedContext, stash: (text: string) => string): Outcome {
-	const [rawTarget = '', ...options] = inner.split('|');
+	const [rawTarget = '', ...options] = unescapePipes(inner).split('|');
 	const target = rawTarget.trim();
 	const file = lookupFile(ctx.resolver, target);
 	if (!file) {
@@ -104,10 +97,11 @@ function convertImageEmbed(alt: string, rawTarget: string, ctx: EmbedContext, st
 	if (EXTERNAL_URL.test(target)) {
 		ctx.count('externalImage');
 		const text = altParts.filter((part) => !SIZE.test(part.trim())).join('|').trim() || target;
-		return { text: stash(`[${text}](${rawTarget})`), media: false };
+		const href = inlineForm(target);
+		return { text: stash(href === null ? text : `[${text}](${href})`), media: false };
 	}
 
-	const decoded = safeDecodeUri(target);
+	const decoded = decodePath(target);
 	const file = OTHER_TARGET.test(target) ? null : lookupFile(ctx.resolver, decoded);
 	if (!file) {
 		ctx.count('missingEmbed');
@@ -118,10 +112,78 @@ function convertImageEmbed(alt: string, rawTarget: string, ctx: EmbedContext, st
 	return describeFile(file, size, () => `[[${decoded.replace(/\.md$/i, '')}]]`, ctx, stash);
 }
 
-function convertMatch(match: RegExpMatchArray, ctx: EmbedContext, stash: (text: string) => string): Outcome {
-	return match[1] !== undefined
-		? convertWikiEmbed(match[1], ctx, stash)
-		: convertImageEmbed(match[2] ?? '', match[3] ?? '', ctx, stash);
+interface EmbedMatch {
+	start: number;
+	end: number;
+	/** Wikilink embed: the text between the brackets. */
+	wiki?: string;
+	/** Markdown image: alt text and the target as typed (without title). */
+	alt?: string;
+	target?: string;
+}
+
+/** Wraps a target from a reference definition so it can stand inside `( )`; null when it cannot. */
+function inlineForm(target: string): string | null {
+	if (!/[()\s<>]/.test(target)) return target;
+	return /[<>\n]/.test(target) ? null : `<${target}>`;
+}
+
+/** Finds the embeds of a line in one left-to-right pass: `![[x]]`, `![alt](x)`, `![alt][ref]`, `![ref][]`, `![ref]`. */
+function findEmbeds(line: string, references: ReadonlyMap<string, string>): EmbedMatch[] {
+	const matches: EmbedMatch[] = [];
+	let pairs: ReturnType<typeof bracketPairs> | null = null;
+	let from = line.indexOf('![');
+	while (from !== -1) {
+		let next = from + 2;
+		if (!isEscapedAt(line, from)) {
+			if (line[from + 2] === '[') {
+				WIKI_EMBED.lastIndex = from;
+				const wiki = WIKI_EMBED.exec(line);
+				if (wiki) {
+					matches.push({ start: from, end: from + wiki[0].length, wiki: wiki[1] ?? '' });
+					next = from + wiki[0].length;
+				}
+			} else {
+				pairs ??= bracketPairs(line);
+				const close = pairs.close[from + 1] ?? -1;
+				if (close !== -1) {
+					const alt = line.slice(from + 2, close);
+					const after = line[close + 1];
+					if (after === '(') {
+						const parsed = parseInlineTarget(line, close + 1);
+						if (parsed) {
+							matches.push({ start: from, end: parsed.end, alt, target: parsed.target });
+							next = parsed.end;
+						}
+					} else {
+						// Full `![alt][ref]`, collapsed `![ref][]` or shortcut `![ref]`.
+						let end = close + 1;
+						let label = alt;
+						if (after === '[') {
+							const refClose = pairs.close[close + 1] ?? -1;
+							if (refClose !== -1 && pairs.simple[close + 1] === 1) {
+								end = refClose + 1;
+								const written = line.slice(close + 2, refClose);
+								if (written.trim() !== '') label = written;
+							}
+						}
+						const definition = references.get(normalizeLabel(label));
+						if (definition !== undefined) {
+							matches.push({ start: from, end, alt, target: definition });
+							next = end;
+						}
+					}
+				}
+			}
+		}
+		from = line.indexOf('![', next);
+	}
+	return matches;
+}
+
+function convertMatch(match: EmbedMatch, ctx: EmbedContext, stash: (text: string) => string): Outcome {
+	if (match.wiki !== undefined) return convertWikiEmbed(match.wiki, ctx, stash);
+	return convertImageEmbed(match.alt ?? '', match.target ?? '', ctx, stash);
 }
 
 /**
@@ -130,18 +192,18 @@ function convertMatch(match: RegExpMatchArray, ctx: EmbedContext, stash: (text: 
  */
 export function convertEmbeds(line: string, ctx: EmbedContext): EmbedLine {
 	const stash = (text: string) => ctx.stash?.(text) ?? text;
-	const matches = [...line.matchAll(EMBED)].filter((match) => line[(match.index ?? 0) - 1] !== '\\');
-	const standalone = matches.length === 1 && line.trim() === matches[0]?.[0];
+	const matches = findEmbeds(line, ctx.references ?? new Map());
+	const first = matches[0];
+	const standalone = matches.length === 1 && first !== undefined && line.trim() === line.slice(first.start, first.end);
 
 	let out = '';
 	let last = 0;
 	const trailing: string[] = [];
 	for (const match of matches) {
-		const start = match.index ?? 0;
 		const outcome = convertMatch(match, ctx, stash);
 		if (outcome.media && standalone) return { line: outcome.text, trailing: [], standalone: true };
-		out += line.slice(last, start);
-		last = start + match[0].length;
+		out += line.slice(last, match.start);
+		last = match.end;
 		if (outcome.media) {
 			trailing.push(outcome.text);
 			ctx.count('mediaSplit');

@@ -1,4 +1,5 @@
 import type { AssetRegistry } from './assets';
+import { findCodeSpans, isHeadingLine } from './inline-syntax';
 import type { DegradationKind, LinkResolver } from './types';
 
 /** What every text step can do besides returning new text. */
@@ -8,6 +9,8 @@ export interface StepContext {
 	resolver: LinkResolver;
 	/** One registry per note: a file used in several segments is registered once. */
 	assets: AssetRegistry;
+	/** Link reference definitions of the whole note: normalized label -> target as typed. */
+	references: ReadonlyMap<string, string>;
 	/** Hides `text` from every later step; it is put back verbatim when the segment is finished. */
 	stash(text: string): string;
 	/** Rewrites the content of the placeholders found in `text` (e.g. a code span that runs over several lines). */
@@ -26,6 +29,8 @@ const PLACEHOLDER_MARKERS_LAST = 0xf8ff;
  */
 export class Stash {
 	private readonly items: string[] = [];
+	/** Placeholders whose content `map` must leave alone. */
+	private readonly fixed = new Set<number>();
 	private readonly pattern: RegExp;
 
 	private constructor(private readonly marker: string) {
@@ -46,9 +51,17 @@ export class Stash {
 		return `${this.marker}${this.items.length - 1}${this.marker}`;
 	}
 
+	/** Like `put`, but `map` never rewrites the content (code inside a quote or a list item). */
+	putFixed(text: string): string {
+		this.fixed.add(this.items.length);
+		return this.put(text);
+	}
+
 	/** Replaces each placeholder in `text` by a new one holding `fn(original content)`. */
 	map(text: string, fn: (stashed: string) => string): string {
-		return text.replace(this.pattern, (_match, index: string) => this.put(fn(this.restore(this.items[Number(index)] ?? ''))));
+		return text.replace(this.pattern, (match, index: string) =>
+			this.fixed.has(Number(index)) ? match : this.put(fn(this.restore(this.items[Number(index)] ?? ''))),
+		);
 	}
 
 	restore(text: string): string {
@@ -56,68 +69,40 @@ export class Stash {
 	}
 }
 
-/** Replaces inline code spans (any backtick run length, not crossing a blank line) by placeholders. */
+/**
+ * Replaces inline code spans (any backtick run length) by placeholders. A span never crosses a blank line
+ * or a heading line.
+ */
 export function protectInlineCode(text: string, stash: Stash): string {
-	return text
-		.split(/(\n[ \t]*\n)/)
-		.map((part, index) => (index % 2 === 1 ? part : protectCodeInParagraph(part, stash)))
-		.join('');
-}
-
-function backtickRunEnd(text: string, start: number): number {
-	let end = start;
-	while (text[end] === '`') end++;
-	return end;
+	const lines = text.split('\n');
+	const out: string[] = [];
+	let paragraph: string[] = [];
+	const flush = () => {
+		if (paragraph.length === 0) return;
+		out.push(...protectCodeInParagraph(paragraph.join('\n'), stash).split('\n'));
+		paragraph = [];
+	};
+	for (const line of lines) {
+		if (/^[ \t]*$/.test(line) || isHeadingLine(line)) {
+			flush();
+			out.push(line);
+		} else {
+			paragraph.push(line);
+		}
+	}
+	flush();
+	return out.join('\n');
 }
 
 function protectCodeInParagraph(paragraph: string, stash: Stash): string {
 	let out = '';
-	let i = 0;
-	while (i < paragraph.length) {
-		const start = paragraph.indexOf('`', i);
-		if (start === -1) {
-			out += paragraph.slice(i);
-			break;
-		}
-		out += paragraph.slice(i, start);
-		if (start > 0 && paragraph[start - 1] === '\\') {
-			out += '`';
-			i = start + 1;
-			continue;
-		}
-		const runEnd = backtickRunEnd(paragraph, start);
-		const run = runEnd - start;
-		let close = -1;
-		let search = runEnd;
-		while (search < paragraph.length) {
-			const next = paragraph.indexOf('`', search);
-			if (next === -1) break;
-			const nextEnd = backtickRunEnd(paragraph, next);
-			if (nextEnd - next === run) {
-				close = next;
-				break;
-			}
-			search = nextEnd;
-		}
-		if (close === -1) {
-			out += paragraph.slice(start, runEnd);
-			i = runEnd;
-			continue;
-		}
-		out += stash.put(paragraph.slice(start, close + run));
-		i = close + run;
+	let last = 0;
+	for (const [start, end] of findCodeSpans(paragraph)) {
+		out += paragraph.slice(last, start) + stash.put(paragraph.slice(start, end));
+		last = end;
 	}
-	return out;
+	return out + paragraph.slice(last);
 }
-
-const COMMENT = /%%[\s\S]*?(?:%%|$)|<!--[\s\S]*?(?:-->|$)/g;
-
-/** Removes `%%…%%` and `<!-- … -->`; an unclosed one runs to the end of the segment. */
-export const removeComments: TextStep = (text, ctx) =>
-	text.replace(COMMENT, () => {
-		ctx.count('commentRemoved');
-		return '';
-	});
 
 const BLOCK_MATH = /^([ \t]*)\$\$[ \t]*\n((?:(?!\$\$)[\s\S])*?)^[ \t]*\$\$[ \t]*$/gm;
 
@@ -148,9 +133,20 @@ export const unwrapHighlights: TextStep = (text, ctx) =>
 		return inner;
 	});
 
-const STANDALONE_BLOCK_ID = /^[ \t]*\^[A-Za-z0-9-]+[ \t]*$/gm;
-const TRAILING_BLOCK_ID = /[ \t]+\^[A-Za-z0-9-]+[ \t]*$/gm;
+const BLOCK_ID = /^[A-Za-z0-9-]+$/;
+
+function removeBlockIdFromLine(line: string): string {
+	// Linear: trim from the right once, then look for the last `^` of the trimmed text.
+	let end = line.length;
+	while (end > 0 && (line[end - 1] === ' ' || line[end - 1] === '\t')) end--;
+	const caret = line.lastIndexOf('^', end - 1);
+	if (caret === -1 || !BLOCK_ID.test(line.slice(caret + 1, end))) return line;
+	let start = caret;
+	while (start > 0 && (line[start - 1] === ' ' || line[start - 1] === '\t')) start--;
+	// A line holding only `^id` becomes empty; a trailing ` ^id` needs whitespace in front of it.
+	if (start === 0) return '';
+	return start < caret ? line.slice(0, start) : line;
+}
 
 /** Drops Obsidian block ids: a trailing ` ^id` (with its whitespace) and lines holding only `^id`. */
-export const removeBlockIds: TextStep = (text) =>
-	text.replace(STANDALONE_BLOCK_ID, '').replace(TRAILING_BLOCK_ID, '');
+export const removeBlockIds: TextStep = (text) => text.split('\n').map(removeBlockIdFromLine).join('\n');

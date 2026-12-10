@@ -75,9 +75,10 @@ describe('convertNote frontmatter and comments', () => {
 		expect(r.degradations.commentRemoved).toBe(1);
 	});
 
-	it('removes an unclosed %% to the end of its text segment only', () => {
+	it('removes an unclosed %% to the end of the note, fences included', () => {
 		expect(body('keep\n%%gone\nmore\n')).toBe('keep\n');
-		expect(body('a %%x\n```\n%%k%%\n```\nafter ==y==\n')).toBe('a \n```\n%%k%%\n```\nafter y\n');
+		// A fence line inside a comment does not open code; the comment keeps running.
+		expect(body('a %%x\n```\nk\n```\nafter ==y==\n')).toBe('a ');
 	});
 
 	it('removes html comments, closed and unclosed, and counts each comment', () => {
