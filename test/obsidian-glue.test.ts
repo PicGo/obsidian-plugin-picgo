@@ -104,9 +104,14 @@ describe('toUserError', () => {
 
 	it('translates publish errors', () => {
 		expect(toUserError(new PublishError('error.fileTooLargeLocal', { name: 'a.png' }), portal)).toEqual({
-			message: '"a.png" is too large to upload (limit 100 MB).',
+			message: '"a.png" is too large to upload (limit 100 MiB).',
 			links: [],
 		});
+	});
+
+	it('uses 100 MiB in the Chinese local size error too', () => {
+		setLocale('zh');
+		expect(toUserError(new PublishError('error.fileTooLargeLocal', { name: 'a.png' }), portal).message).toContain('100 MiB');
 	});
 
 	it('maps hub error help links onto the portal', () => {

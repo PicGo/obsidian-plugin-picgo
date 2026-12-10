@@ -102,7 +102,7 @@ export const zh = {
 	'error.accountFrozen': '账号已冻结。',
 	'error.noteTooLarge': '笔记太大。',
 	'error.noteTooComplex': '笔记结构过于复杂。',
-	'error.fileTooLargeLocal': '“{{name}}”太大，无法上传（上限 100 MB）。',
+	'error.fileTooLargeLocal': '“{{name}}”太大，无法上传（上限 100 MiB）。',
 	'error.convertFailed': '这篇笔记无法转换为可发布的页面。',
 	'error.noPublicUrl': '页面已发布，但服务器没有返回公开链接。',
 	'error.unexpected': '出错了，请重试。',

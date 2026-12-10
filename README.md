@@ -32,10 +32,20 @@ Run these from the command palette; they apply to the current note.
 
 **Publish to PicGo** is also in the file menu (right-click a note in the file explorer) and in the editor menu.
 
+## What happens before you confirm
+
+Publishing does some work **before** the confirmation dialog appears, so that the dialog can show exactly what would become public:
+
+- `picgo-page` is written to the note's frontmatter (and the page is created on PicGo Cloud);
+- the files the note references are uploaded as **private** files;
+- the draft is saved to your page.
+
+Cancelling the dialog only prevents anything from becoming public. The draft and the private uploads stay on your account; delete them in the PicGo Cloud portal if you do not want them.
+
 ## Limitations
 
 - **Pages are invite-only for now.** The page feature is currently open only to invited accounts. Other accounts see "Pages are not enabled for this account yet."
-- **File size.** A single file can be at most 100 MiB in the plugin (the whole file is read into memory, which matters on mobile). Your plan may set a lower single-file limit, and total storage and file count are limited by plan.
+- **File size.** A single file can be at most 100 MiB in the plugin (the whole file is read into memory, which matters on mobile). Your plan may set a lower single-file limit, and total storage is limited by plan.
 - **Unsupported syntax is converted, not dropped silently.** Highlights, math, diagrams, Dataview queries, image sizes, embedded notes, PDFs and other unsupported embeds, links to unpublished notes, and foldable or nested callouts degrade to plain text, code or simpler Markdown. The confirmation dialog shows how many of each were affected before anything is published.
 
 ## Disclosures
@@ -45,6 +55,8 @@ Run these from the command palette; they apply to the current note.
   - `cloud.picgo.app` for the sign-in page;
   - `api.picgo.app` for the API (sign-in, pages, upload requests);
   - the storage address the API returns for each file you upload (a pre-signed URL; the file is sent there directly).
+
+  Developers can switch to a staging environment in the plugin settings; it uses `dev-cloud.picgo.app` for sign-in and `dev-api.picgo.app` for the API. Leave it on PicGo Cloud unless you are testing.
 - **What is sent.** The converted note body, its title and the files it references. The page draft always carries a fixed `picgo-client: obsidian` marker (it is not written to your note). When you sign in, your device name (by default generated from the platform, and you can change it) is sent to PicGo Cloud with the token exchange (`POST /api/tokens/exchange`) and shown in the list of signed-in devices in the PicGo Cloud portal. `%%comments%%`, HTML comments, unreferenced files and frontmatter properties other than the page options (`lang`, `template`, `font`, `outline`) are never sent.
 - **What is written to your vault.** After publishing, the plugin adds `picgo-page` and `picgo-url` to the note's frontmatter so the same page is updated next time. It does not touch any other file or key.
 - **Credentials.** Your sign-in token is stored with Obsidian's secret storage, not in the plugin's `data.json`, so vault sync tools do not carry it to other devices. A sign-in in progress and the device name are kept on this device only (Obsidian local storage), also outside `data.json`. `data.json` holds only the environment, a cache of uploaded files (vault path and content hash → file ID) and the last page versions seen.
