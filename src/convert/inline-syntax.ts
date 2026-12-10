@@ -132,42 +132,68 @@ export function normalizeLabel(label: string): string {
 }
 
 /**
- * Inline code spans of one paragraph as `[start, end)` pairs. A backtick run closes at the next run of
- * exactly the same length; the scan is linear however many different run lengths there are.
+ * Inline code spans of one paragraph, built in one linear pass and queried from any offset. A backtick run
+ * closes at the next run of exactly the same length. A backslash escapes the first backtick of a run only
+ * when the run would open a span: backslash escapes do not work inside a code span, so a closing run is
+ * matched by its raw length.
  */
+export class CodeSpanIndex {
+	private readonly starts: number[] = [];
+	private readonly ends: number[] = [];
+	/** For each run: the index of the run that closes the span it opens, or -1. */
+	private readonly closer: Int32Array;
+	/** For each run: the first run at or after it that opens a span, or -1. */
+	private readonly opener: Int32Array;
+	private readonly shortened: Uint8Array;
+
+	constructor(text: string) {
+		const escaped: boolean[] = [];
+		let i = text.indexOf('`');
+		while (i !== -1) {
+			let end = i;
+			while (text[end] === '`') end++;
+			this.starts.push(i);
+			this.ends.push(end);
+			escaped.push(isEscapedAt(text, i));
+			i = text.indexOf('`', end);
+		}
+		const count = this.starts.length;
+		this.closer = new Int32Array(count).fill(-1);
+		this.opener = new Int32Array(count + 1).fill(-1);
+		this.shortened = new Uint8Array(count);
+		// The next run of each length, looking forward from the run being visited.
+		const latest = new Map<number, number>();
+		for (let k = count - 1; k >= 0; k--) {
+			const length = (this.ends[k] ?? 0) - (this.starts[k] ?? 0);
+			const opens = escaped[k] === true ? length - 1 : length;
+			if (escaped[k] === true) this.shortened[k] = 1;
+			this.closer[k] = opens > 0 ? (latest.get(opens) ?? -1) : -1;
+			latest.set(length, k);
+			this.opener[k] = this.closer[k] !== -1 ? k : (this.opener[k + 1] ?? -1);
+		}
+	}
+
+	/** The first span whose opening run starts at or after `from`, as `[start, end)`; null when there is none. */
+	spanFrom(from: number): [number, number] | null {
+		let low = 0;
+		let high = this.starts.length;
+		while (low < high) {
+			const middle = (low + high) >> 1;
+			if ((this.starts[middle] ?? 0) < from) low = middle + 1;
+			else high = middle;
+		}
+		const k = this.opener[low] ?? -1;
+		if (k === -1) return null;
+		return [(this.starts[k] ?? 0) + (this.shortened[k] ?? 0), this.ends[this.closer[k] ?? 0] ?? 0];
+	}
+}
+
+/** Inline code spans of one paragraph as `[start, end)` pairs. */
 export function findCodeSpans(text: string): [number, number][] {
-	let i = text.indexOf('`');
-	if (i === -1) return [];
-	const starts: number[] = [];
-	const ends: number[] = [];
-	while (i !== -1) {
-		let end = i;
-		while (text[end] === '`') end++;
-		// A backslash escapes only the first backtick of a run.
-		const start = isEscapedAt(text, i) ? i + 1 : i;
-		if (end > start) {
-			starts.push(start);
-			ends.push(end);
-		}
-		i = text.indexOf('`', end);
-	}
-	const next = new Int32Array(starts.length).fill(-1);
-	const latest = new Map<number, number>();
-	for (let k = starts.length - 1; k >= 0; k--) {
-		const length = (ends[k] ?? 0) - (starts[k] ?? 0);
-		next[k] = latest.get(length) ?? -1;
-		latest.set(length, k);
-	}
+	if (!text.includes('`')) return [];
+	const index = new CodeSpanIndex(text);
 	const spans: [number, number][] = [];
-	for (let k = 0; k < starts.length; ) {
-		const close = next[k] ?? -1;
-		if (close === -1) {
-			k++;
-		} else {
-			spans.push([starts[k] ?? 0, ends[close] ?? 0]);
-			k = close + 1;
-		}
-	}
+	for (let span = index.spanFrom(0); span; span = index.spanFrom(span[1])) spans.push(span);
 	return spans;
 }
 

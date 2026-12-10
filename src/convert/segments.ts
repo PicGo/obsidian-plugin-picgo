@@ -1,4 +1,4 @@
-import { findCodeSpans, isHeadingLine } from './inline-syntax';
+import { CodeSpanIndex, isHeadingLine } from './inline-syntax';
 
 /**
  * A fence segment is kept verbatim, including its opening and closing lines.
@@ -78,13 +78,21 @@ function isListItem(line: string): boolean {
 	return LIST_MARKER.test(line.slice(leadingWidth(line).chars));
 }
 
-function listFence(lines: string[], i: number, inList: boolean): CodeBlock | null {
+/** An ordered item may interrupt a paragraph only when it starts with 1; a bullet always may. */
+function interruptsParagraph(line: string): boolean {
+	const content = line.slice(leadingWidth(line).chars);
+	if (!LIST_MARKER.test(content)) return false;
+	return !/^\d/.test(content) || /^0*1[.)]/.test(content);
+}
+
+/** `markerAllowed` is false for a list marker that is only paragraph text (`2.` right after a paragraph line). */
+function listFence(lines: string[], i: number, inList: boolean, markerAllowed: boolean): CodeBlock | null {
 	const line = lines[i] ?? '';
 	const lead = leadingWidth(line);
 	let open: FenceOpen | null = null;
 	let indent = lead.width;
 	let firstPrefix = lead.chars;
-	const marker = LIST_MARKER.exec(line.slice(lead.chars));
+	const marker = markerAllowed ? LIST_MARKER.exec(line.slice(lead.chars)) : null;
 	if (marker) {
 		firstPrefix = lead.chars + marker[0].length;
 		open = fenceOpenOf(line.slice(firstPrefix));
@@ -133,7 +141,7 @@ function quoteFence(lines: string[], i: number): CodeBlock | null {
 	return { end, info: open.info, top: false, prefixes };
 }
 
-function matchCodeBlock(lines: string[], i: number, inList: boolean): CodeBlock | null {
+function matchCodeBlock(lines: string[], i: number, inList: boolean, markerAllowed: boolean): CodeBlock | null {
 	const line = lines[i] ?? '';
 	const open = fenceOpenOf(line);
 	if (open) {
@@ -146,7 +154,7 @@ function matchCodeBlock(lines: string[], i: number, inList: boolean): CodeBlock 
 		}
 		return { end, info: open.info, top: true, prefixes: [] };
 	}
-	return quoteFence(lines, i) ?? listFence(lines, i, inList);
+	return quoteFence(lines, i) ?? listFence(lines, i, inList, markerAllowed);
 }
 
 /** Lines that end a paragraph for inline code purposes without being part of one. */
@@ -185,10 +193,18 @@ export function splitSegments(body: string, onComment: () => void = () => undefi
 	let current = '';
 	let comment: string | null = null;
 	let inList = false;
-	// Code spans of the paragraph being read, as absolute offsets into `body`.
-	let spans: [number, number][] = [];
-	let spanIndex = 0;
+	// The previous line was paragraph text: only a bullet or an ordered item starting with 1 may then begin a list.
+	let afterParagraph = false;
+	// Code spans of the paragraph being read: an index over `body` from `regionOffset`, and the next span not
+	// yet passed as absolute offsets into `body`.
+	let spanIndex = new CodeSpanIndex('');
+	let regionOffset = 0;
+	let span: [number, number] | null = null;
 	let regionEnd = 0;
+	const seekSpan = (position: number) => {
+		const found = spanIndex.spanFrom(position - regionOffset);
+		span = found ? [found[0] + regionOffset, found[1] + regionOffset] : null;
+	};
 
 	const startRegion = (line: number, column: number) => {
 		let end = line + 1;
@@ -201,13 +217,13 @@ export function splitSegments(body: string, onComment: () => void = () => undefi
 		}
 		const from = (lineStart[line] ?? 0) + column;
 		const to = (lineStart[end - 1] ?? 0) + (lines[end - 1] ?? '').length;
-		spans = findCodeSpans(body.slice(from, to)).map(([a, b]) => [a + from, b + from]);
-		spanIndex = 0;
+		spanIndex = new CodeSpanIndex(body.slice(from, to));
+		regionOffset = from;
+		seekSpan(from);
 		regionEnd = end;
 	};
 	const spanAt = (position: number): [number, number] | null => {
-		while (spanIndex < spans.length && (spans[spanIndex]?.[1] ?? 0) <= position) spanIndex++;
-		const span = spans[spanIndex];
+		while (span && span[1] <= position) seekSpan(span[1]);
 		return span && span[0] <= position ? span : null;
 	};
 
@@ -216,12 +232,14 @@ export function splitSegments(body: string, onComment: () => void = () => undefi
 		const base = lineStart[i] ?? 0;
 
 		if (comment === null && !(i < regionEnd && spanAt(base))) {
-			const block = matchCodeBlock(lines, i, inList);
+			const markerAllowed = inList || !afterParagraph || interruptsParagraph(line);
+			const block = matchCodeBlock(lines, i, inList, markerAllowed);
 			if (block) {
 				if (block.top) {
 					flushText();
 					segments.push({ type: 'fence', info: block.info, lines: lines.slice(i, block.end + 1) });
 					inList = false;
+					afterParagraph = false;
 				} else {
 					block.prefixes.forEach((prefix, k) => {
 						protectedLines.set(textLines.length + k, prefix);
@@ -229,9 +247,10 @@ export function splitSegments(body: string, onComment: () => void = () => undefi
 					textLines.push(...lines.slice(i, block.end + 1));
 				}
 				i = block.end;
+				afterParagraph = false;
 				continue;
 			}
-			if (isListItem(line)) inList = true;
+			if (isListItem(line) && markerAllowed) inList = true;
 			else if (!BLANK.test(line) && leadingWidth(line).width === 0) inList = false;
 		}
 
@@ -247,8 +266,9 @@ export function splitSegments(body: string, onComment: () => void = () => undefi
 				}
 				column = at + comment.length;
 				comment = null;
-				// Code spans are read again from here: none may start inside the comment.
-				regionEnd = 0;
+				// Code spans are read again from here: none may start inside the comment. Past the end of the
+				// paragraph a new one is read on the next pass.
+				if (i < regionEnd) seekSpan(base + column);
 				continue;
 			}
 			if (i >= regionEnd) startRegion(i, column);
@@ -262,8 +282,7 @@ export function splitSegments(body: string, onComment: () => void = () => undefi
 				column = stop;
 				continue;
 			}
-			const next = spanAt(base + column) ?? spans[spanIndex];
-			const spanStart = next && next[0] - base < line.length ? next[0] - base : -1;
+			const spanStart = span && span[0] - base < line.length ? span[0] - base : -1;
 			const marks = [percent, html].filter((position) => position !== -1);
 			const mark = marks.length > 0 ? Math.min(...marks) : -1;
 			if (spanStart !== -1 && (mark === -1 || spanStart < mark)) {
@@ -290,6 +309,7 @@ export function splitSegments(body: string, onComment: () => void = () => undefi
 		// A comment that runs over the end of the line takes the line break with it.
 		if (comment === null) {
 			textLines.push(current);
+			afterParagraph = !BLANK.test(current) && !isHeadingLine(current);
 			current = '';
 		}
 	}
