@@ -74,6 +74,8 @@ function convertKitchenSink(): ConvertResult {
 			secret: 'PRIVATE-PROPERTY-VALUE',
 			tags: ['private-tag', 'another'],
 			lang: 'zh',
+			template: 'reading',
+			font: 'mono',
 			outline: false,
 		},
 		resolver,
@@ -140,19 +142,32 @@ describe.skipIf(!hubAvailable)('Hub page compiler contract', () => {
 		]) {
 			expect(result.markdown).not.toContain(secret);
 		}
-		expect(result.markdown.startsWith('---\nlang: "zh"\noutline: false\npicgo-client: obsidian\n---\n')).toBe(true);
+		expect(result.markdown.startsWith('---\nlang: "zh"\ntemplate: "reading"\nfont: "mono"\noutline: false\npicgo-client: obsidian\n---\n')).toBe(true);
 	});
 
 	it('leaves no link to another protocol in the compiled document', () => {
 		const serialized = JSON.stringify(hub.compilePageMarkdown(result.markdown));
 		expect(serialized).not.toContain('obsidian://');
 		expect(serialized).not.toContain('mailto:');
+		// The Hub drops every non-http(s) href, so the compiled document cannot prove the converter did its job.
+		expect(result.markdown).not.toContain('](obsidian://');
+		expect(result.markdown).not.toContain('](mailto:');
+		expect(result.markdown).toContain('- Mail: m\n');
+		expect(result.markdown).toContain('- Obsidian: o\n');
+		expect(result.markdown).toContain('| [Alias](https://picgo.app/p/published-1) | Other |');
 		expect(serialized).toContain('https://picgo.app/p/published-1');
 	});
 
 	it('shows the Hub the same page options and keeps code untouched', () => {
-		const document = hub.compilePageMarkdown(result.markdown) as { lang?: string; hideOutline?: boolean };
+		const document = hub.compilePageMarkdown(result.markdown) as {
+			lang?: string;
+			template?: string;
+			font?: string;
+			hideOutline?: boolean;
+		};
 		expect(document.lang).toBe('zh');
+		expect(document.template).toBe('reading');
+		expect(document.font).toBe('mono');
 		expect(document.hideOutline).toBe(true);
 		expect(result.markdown).toContain('// CODE-KEEP %%not a comment%% and ![[img.png]] and ==not highlight==');
 	});

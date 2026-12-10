@@ -3,6 +3,8 @@ title: Kitchen sink
 secret: PRIVATE-PROPERTY-VALUE
 tags: [private-tag, another]
 lang: zh
+template: reading
+font: mono
 outline: false
 ---
 
@@ -100,6 +102,10 @@ Markdown image form, the only way to reach names with brackets:
 
 ![sized|200](img.png)
 
+![[img.png|alt text]]
+
+\![[img.png]] escaped, stays text.
+
 ![external](https://example.com/pic.png)
 
 ![[missing-file.png]]
@@ -120,11 +126,21 @@ Inline audio ![[a.mp3]] inside a sentence.
 
 ![[某笔记]]
 
+![[某笔记#heading]]
+
+- ![[v.mp4]]
+- Item with audio ![[a.mp3]] inside
+
+| Media | Note |
+| - | - |
+| ![[v.mp4]] | ![[a.mp3]] |
+
 ## Links
 
 - Published: [[已发布笔记]]
 - Alias, unpublished: [[未发布|别名]]
 - Heading: [[n#标题]]
+- Own heading: [[#Links]] and [[#Links|alias]]
 - Block: [[已发布笔记#^abc|block link]]
 - Markdown note link: [x](Note.md)
 - Markdown note link, encoded: [y](My%20Note.md#part)
@@ -134,6 +150,10 @@ Inline audio ![[a.mp3]] inside a sentence.
 - Web: [w](https://example.com/path?q=1)
 - Web http: [h](http://example.com)
 - File: [f](folder/file.pdf)
+
+| Page | Text |
+| - | - |
+| [[已发布笔记\|Alias]] | [[未发布\|Other]] |
 
 ## Callouts
 
@@ -162,5 +182,10 @@ Inline audio ![[a.mp3]] inside a sentence.
 
 > [!INFO] Upper case type
 > Body.
+
+> [!video] Media in a callout
+> ![[v.mp4]]
+>
+> Text with audio ![[a.mp3]] inside.
 
 > An ordinary quote, not a callout.
