@@ -37,7 +37,7 @@ Run these from the command palette; they apply to the current note.
 Publishing does some work **before** the confirmation dialog appears, so that the dialog can show exactly what would become public:
 
 - `picgo-page` is written to the note's frontmatter (and the page is created on PicGo Cloud);
-- the files the note references are uploaded as **private** files;
+- the files the note references that are not already uploaded are uploaded as **private** files (uploads are cached by path and content hash);
 - the draft is saved to your page.
 
 Cancelling the dialog only prevents anything from becoming public. The draft and the private uploads stay on your account; delete them in the PicGo Cloud portal if you do not want them.
@@ -58,7 +58,7 @@ Cancelling the dialog only prevents anything from becoming public. The draft and
 
   Developers can switch to a staging environment in the plugin settings; it uses `dev-cloud.picgo.app` for sign-in and `dev-api.picgo.app` for the API. Leave it on PicGo Cloud unless you are testing.
 - **What is sent.** The converted note body, its title and the files it references. The page draft always carries a fixed `picgo-client: obsidian` marker (it is not written to your note). When you sign in, your device name (by default generated from the platform, and you can change it) is sent to PicGo Cloud with the token exchange (`POST /api/tokens/exchange`) and shown in the list of signed-in devices in the PicGo Cloud portal. `%%comments%%`, HTML comments, unreferenced files and frontmatter properties other than the page options (`lang`, `template`, `font`, `outline`) are never sent.
-- **What is written to your vault.** After publishing, the plugin adds `picgo-page` and `picgo-url` to the note's frontmatter so the same page is updated next time. It does not touch any other file or key.
+- **What is written to your vault.** `picgo-page` is written to the note's frontmatter when you first publish the note, before the confirmation dialog, so a cancelled or failed publish updates the same page next time; `picgo-url` is added after the page is published. It does not touch any other file or key.
 - **Credentials.** Your sign-in token is stored with Obsidian's secret storage, not in the plugin's `data.json`, so vault sync tools do not carry it to other devices. A sign-in in progress and the device name are kept on this device only (Obsidian local storage), also outside `data.json`. `data.json` holds only the environment, a cache of uploaded files (vault path and content hash → file ID) and the last page versions seen.
 - **No client-side telemetry.** The plugin collects no analytics. PicGo Cloud records server-side request metrics, including the plugin name and version sent in the `X-PicGo-Client` header. See the [privacy policy](https://picgo.app/privacy/).
 
