@@ -1,23 +1,20 @@
-import { Plugin } from 'obsidian';
-import { DEFAULT_SETTINGS, PicGoSettings, PicGoSettingTab } from './settings';
+import { getLanguage, Plugin } from 'obsidian';
+import { AUTH_ACTION } from './constants';
+import { setLocale } from './i18n';
+import { registerCommands } from './obsidian/commands';
+import { Session } from './obsidian/session';
+import { normalizePluginData } from './publish/state';
+import { PicGoSettingTab } from './settings';
 
 export default class PicGoPlugin extends Plugin {
-	settings!: PicGoSettings;
-
 	async onload() {
-		await this.loadSettings();
-		this.addSettingTab(new PicGoSettingTab(this.app, this));
-	}
+		setLocale(getLanguage());
 
-	async loadSettings() {
-		this.settings = Object.assign(
-			{},
-			DEFAULT_SETTINGS,
-			(await this.loadData()) as Partial<PicGoSettings>,
-		);
-	}
-
-	async saveSettings() {
-		await this.saveData(this.settings);
+		const session = new Session(this, normalizePluginData(await this.loadData()));
+		this.addSettingTab(new PicGoSettingTab(this.app, this, session));
+		this.registerObsidianProtocolHandler(AUTH_ACTION, (params) => {
+			void session.handleAuthCallback(params);
+		});
+		registerCommands(this, session);
 	}
 }

@@ -1,0 +1,50 @@
+import { Notice } from 'obsidian';
+import { t, type MessageKey } from '../i18n';
+import { toUserError, type UserLink } from '../publish/user-error';
+
+const DEFAULT_DURATION_MS = 8000;
+
+/** Opens a web page in the system browser. */
+export function openExternal(url: string): void {
+	window.open(url, '_blank');
+}
+
+/** A notice with a message and clickable links (the links open in the browser). */
+export function showNotice(message: string, links: UserLink[] = [], duration = DEFAULT_DURATION_MS): Notice {
+	if (links.length === 0) return new Notice(message, duration);
+	return new Notice(
+		createFragment((fragment) => {
+			fragment.createSpan({ text: message });
+			for (const link of links) {
+				fragment.createEl('br');
+				fragment.createEl('a', { text: link.label, href: link.url });
+			}
+		}),
+		duration,
+	);
+}
+
+/** Shows a failure in words the user can act on; never the raw error, a stack or a token. */
+export function showError(error: unknown, portalOrigin: string): void {
+	const { message, links } = toUserError(error, portalOrigin);
+	showNotice(message, links);
+}
+
+/** One notice that is updated while a long operation runs, instead of a new one per step. */
+export class ProgressNotice {
+	private notice: Notice | null = null;
+
+	update(key: MessageKey, vars?: Record<string, string | number>): void {
+		const message = t(key, vars);
+		if (this.notice) {
+			this.notice.setMessage(message);
+		} else {
+			this.notice = new Notice(message, 0);
+		}
+	}
+
+	hide(): void {
+		this.notice?.hide();
+		this.notice = null;
+	}
+}
