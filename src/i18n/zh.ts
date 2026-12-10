@@ -17,5 +17,13 @@ export const zh = {
 	'error.accountFrozen': '账号已冻结。',
 	'error.noteTooLarge': '笔记太大。',
 	'error.noteTooComplex': '笔记结构过于复杂。',
+	'error.fileTooLargeLocal': '“{{name}}”太大，无法上传（上限 100 MB）。',
+	'error.convertFailed': '这篇笔记无法转换为可发布的页面。',
+	'error.noPublicUrl': '页面已发布，但服务器没有返回公开链接。',
+	'progress.converting': '正在准备笔记…',
+	'progress.uploading': '正在上传文件（{{current}}/{{total}}）…',
+	'progress.saving': '正在保存草稿…',
+	'progress.publishing': '正在发布…',
+	'progress.withdrawing': '正在下线页面…',
 	'error.generic': '出错了：{{message}}',
 } satisfies Record<MessageKey, string>;

@@ -15,5 +15,13 @@ export const en = {
 	'error.accountFrozen': 'Your account is frozen.',
 	'error.noteTooLarge': 'This note is too large.',
 	'error.noteTooComplex': 'This note is too complex.',
+	'error.fileTooLargeLocal': '"{{name}}" is too large to upload (limit 100 MB).',
+	'error.convertFailed': 'This note could not be converted for publishing.',
+	'error.noPublicUrl': 'The page was published but the server returned no public link.',
+	'progress.converting': 'Preparing the note…',
+	'progress.uploading': 'Uploading files ({{current}}/{{total}})…',
+	'progress.saving': 'Saving the draft…',
+	'progress.publishing': 'Publishing…',
+	'progress.withdrawing': 'Taking the page offline…',
 	'error.generic': 'Something went wrong: {{message}}',
 };
