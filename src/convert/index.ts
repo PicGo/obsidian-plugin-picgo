@@ -28,8 +28,8 @@ const SPECIAL_FENCES: Record<string, DegradationKind> = {
 
 function convertTextSegment(text: string, count: StepContext['count']): string {
 	const stash = Stash.forText(text);
-	// Without a free placeholder character nothing can be hidden safely, so leave the segment alone.
-	if (!stash) return text;
+	// Without a free placeholder character nothing can be hidden safely; never let the segment through unprocessed.
+	if (!stash) throw new Error('Cannot convert this note: too many private-use characters');
 	const ctx: StepContext = { count, stash: (value) => stash.put(value) };
 	let current = protectInlineCode(text, stash);
 	for (const step of TEXT_STEPS) current = step(current, ctx);

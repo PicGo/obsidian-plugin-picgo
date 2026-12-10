@@ -1,11 +1,15 @@
-const TITLE_MAX_CODE_POINTS = 240;
+const TITLE_MAX_UTF16_UNITS = 240;
 const STRING_KEYS = ['lang', 'template', 'font'] as const;
 
-/** Removes a leading `---` block closed by `---` or `...`; returns the text unchanged if it is not closed. */
+/**
+ * Removes a leading `---` block closed by `---` or `...`; returns the text unchanged if it is not closed.
+ * Tolerant on purpose (BOM, trailing blanks, CRLF): a missed block would publish private properties.
+ */
 export function stripFrontmatter(text: string): string {
-	const lines = text.split('\n');
-	if (lines[0] !== '---') return text;
-	const close = lines.findIndex((line, index) => index > 0 && (line === '---' || line === '...'));
+	const source = text.startsWith('\uFEFF') ? text.slice(1) : text;
+	const lines = source.split('\n');
+	if (!/^---[ \t]*\r?$/.test(lines[0] ?? '')) return text;
+	const close = lines.findIndex((line, index) => index > 0 && /^(---|\.\.\.)[ \t]*\r?$/.test(line));
 	if (close === -1) return text;
 	return lines.slice(close + 1).join('\n');
 }
@@ -32,5 +36,11 @@ export function pageFrontmatter(properties: Record<string, unknown>): string {
 export function pageTitle(properties: Record<string, unknown>, fileBasename: string): string {
 	const title = properties.title;
 	const chosen = typeof title === 'string' && title.trim() !== '' ? title.trim() : fileBasename;
-	return Array.from(chosen).slice(0, TITLE_MAX_CODE_POINTS).join('');
+	// The server limits `title` by UTF-16 length (zod `.max`), so count units but never split a surrogate pair.
+	let truncated = '';
+	for (const char of chosen) {
+		if (truncated.length + char.length > TITLE_MAX_UTF16_UNITS) break;
+		truncated += char;
+	}
+	return truncated;
 }

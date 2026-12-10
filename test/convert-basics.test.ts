@@ -49,6 +49,26 @@ describe('convertNote frontmatter and comments', () => {
 		expect(body('---\r\ntitle: x\r\n---\r\nhello\r\n')).toBe('hello\n');
 	});
 
+	it('never publishes private properties when the frontmatter is slightly irregular', () => {
+		for (const text of [
+			'\uFEFF---\nsecret: hunter2\n---\nhi\n',
+			'--- \nsecret: hunter2\n---\nhi\n',
+			'---\nsecret: hunter2\n...  \nhi\n',
+			'---\r\nsecret: hunter2\r\n---\r\nhi\r\n',
+			'\uFEFF---\r\nsecret: hunter2\r\n--- \r\nhi\r\n',
+		]) {
+			const r = md(text, { secret: 'hunter2' });
+			expect(r.markdown).not.toContain('hunter2');
+			expect(r.markdown).toBe(`${FM}hi\n`);
+		}
+	});
+
+	it('refuses to convert a segment when no placeholder character is free', () => {
+		let allPrivateUse = '';
+		for (let code = 0xe000; code <= 0xf8ff; code++) allPrivateUse += String.fromCharCode(code);
+		expect(() => md(`a %%secret%% ${allPrivateUse}\n`)).toThrow('too many private-use characters');
+	});
+
 	it('removes comments spanning blank lines inside one text segment', () => {
 		const r = md('a %%x\n\ny%% b\n');
 		expect(r.markdown).toBe(`${FM}a  b\n`);
@@ -223,8 +243,15 @@ describe('stripFrontmatter', () => {
 	it('returns the text unchanged when unclosed or not at the first line', () => {
 		expect(stripFrontmatter('---\na: 1\nbody\n')).toBe('---\na: 1\nbody\n');
 		expect(stripFrontmatter('\n---\na: 1\n---\nbody\n')).toBe('\n---\na: 1\n---\nbody\n');
-		expect(stripFrontmatter('--- \na: 1\n---\nbody\n')).toBe('--- \na: 1\n---\nbody\n');
+		expect(stripFrontmatter('--\na: 1\n---\nbody\n')).toBe('--\na: 1\n---\nbody\n');
 		expect(stripFrontmatter('text\n---\na\n---\n')).toBe('text\n---\na\n---\n');
+	});
+
+	it('tolerates a BOM, trailing blanks and CRLF on the delimiter lines', () => {
+		expect(stripFrontmatter('\uFEFF---\na: 1\n---\nbody\n')).toBe('body\n');
+		expect(stripFrontmatter('--- \na: 1\n---\nbody\n')).toBe('body\n');
+		expect(stripFrontmatter('---\t\na: 1\n...  \nbody\n')).toBe('body\n');
+		expect(stripFrontmatter('---\r\na: 1\r\n---\r\nbody\r\n')).toBe('body\r\n');
 	});
 });
 
@@ -255,10 +282,15 @@ describe('pageTitle', () => {
 		expect(pageTitle({ title: 42 }, 'n')).toBe('n');
 	});
 
-	it('truncates to 240 code points', () => {
+	it('truncates to 240 UTF-16 units without splitting surrogate pairs', () => {
 		expect(pageTitle({ title: 'x'.repeat(300) }, 'n')).toHaveLength(240);
 		const emoji = pageTitle({ title: '\u{1F600}'.repeat(300) }, 'n');
-		expect(Array.from(emoji)).toHaveLength(240);
+		expect(emoji.length).toBeLessThanOrEqual(240);
+		expect(emoji).toBe('\u{1F600}'.repeat(120));
+		expect(emoji).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/);
+		// An odd boundary: 239 units of text, then an astral char that would reach 241.
+		const edge = pageTitle({ title: `${'x'.repeat(239)}\u{1F600}` }, 'n');
+		expect(edge).toBe('x'.repeat(239));
 		expect(pageTitle({}, 'y'.repeat(300))).toHaveLength(240);
 	});
 });
