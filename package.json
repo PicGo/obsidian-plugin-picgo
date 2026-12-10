@@ -1,5 +1,5 @@
 {
-	"name": "obsidian-picgo",
+	"name": "obsidian-plugin-picgo",
 	"version": "0.0.1",
 	"private": true,
 	"description": "PicGo plugin for Obsidian: publish notes as web pages with PicGo Cloud.",
