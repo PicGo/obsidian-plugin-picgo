@@ -23,3 +23,7 @@ data.json
 
 # pnpm
 .pnpm-store
+
+# Agent worktrees and SDD workspace
+.worktree/
+.superpowers/
