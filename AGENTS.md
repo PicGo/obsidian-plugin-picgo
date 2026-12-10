@@ -4,15 +4,17 @@ Obsidian community plugin (TypeScript → `main.js` via esbuild). Plugin id `pic
 
 ## Source of truth
 
-- Design: PicGo Hub repo, `docs/superpowers/specs/2026-12-10-obsidian-publish-plugin-design.md` (§5 is the plugin).
+- Design and plan of this plugin: `docs/superpowers/specs/` and `docs/superpowers/plans/` in this repo. The original design also lives in the PicGo Hub repo, `docs/superpowers/specs/2026-12-10-obsidian-publish-plugin-design.md` (§5 is the plugin).
 - Server contract: PicGo Hub `openspec/changes/add-obsidian-plugin-auth` (login, device tokens) and the Pages API (`packages/worker/src/pages/page.routes.ts`).
 
 ## Rules
 
 - Commands: `pnpm build` (typecheck + bundle), `pnpm lint`, `pnpm test`. Run all three before reporting done.
+- Pure logic layer must not `import 'obsidian'` (the package has types only, no runtime code, so tests could not load it): `src/convert`, `src/api` (except `transport-obsidian.ts`), `src/auth`, `src/publish`, `src/i18n`, `src/env.ts`, `src/device.ts`, `src/constants.ts`. Obsidian glue lives in `src/obsidian/`, `src/main.ts`, `src/settings.ts` and `src/api/transport-obsidian.ts`.
+- Hub contract test: `PICGO_HUB_DIR=$HOME/Project/picgo-hub pnpm test test/hub-contract.test.ts` runs the converted `test/fixtures/kitchen-sink.md` through the Hub's real page compiler (skipped when the variable is unset). Run it after any change to `src/convert`.
 - Keep `src/main.ts` to lifecycle only; feature logic lives in modules. Conversion and other logic that does not need Obsidian APIs stays pure and is unit-tested under `test/`.
 - All HTTP goes through Obsidian's `requestUrl` (mobile CORS; the Hub does not allow `X-PicGo-Client` cross-origin). Every request sends `X-PicGo-Client: obsidian/<manifest version>`.
-- Tokens live in `app.secretStorage`, never in `data.json`.
+- Tokens live in `app.secretStorage` (id `picgo-token`), never in `data.json`. A pending login (`state`, `verifier`) and the device name live in `app.saveLocalStorage` (this device only), also never in `data.json`. `data.json` holds only the environment, the asset cache and page versions.
 - No client-side telemetry, no remote code, no self-update, no obfuscation (Obsidian developer policies). Vault writes are limited to the note's `picgo-*` frontmatter keys.
 - Mobile must keep working: no Node/Electron APIs unless `isDesktopOnly` changes.
 - Commit messages in English/ASCII.

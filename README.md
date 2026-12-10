@@ -2,7 +2,7 @@
 
 Publish Obsidian notes as web pages with [PicGo Cloud](https://cloud.picgo.app).
 
-> Status: early development. Not yet available in the Obsidian community plugin directory.
+> Status: early development. Not available in the Obsidian community plugin directory yet.
 
 ## What it does
 
@@ -11,13 +11,43 @@ Publish Obsidian notes as web pages with [PicGo Cloud](https://cloud.picgo.app).
 - Shows you which files will become public, then publishes the page and copies its link.
 - Lets you update or withdraw the page later from the same note.
 
+## Install
+
+The plugin is not in the community directory yet. Two ways to install it:
+
+- **BRAT.** Install the [BRAT](https://github.com/TfTHacker/obsidian42-brat) plugin, choose **Add beta plugin** and enter `PicGo/obsidian-plugin-picgo`. The repository is currently private, so you need access to it.
+- **Manually.** Download `main.js` and `manifest.json` from a GitHub release (you need access to the repository), copy them to `<Vault>/.obsidian/plugins/picgo/`, then enable **PicGo** in **Settings → Community plugins**.
+
+Then open the plugin settings and sign in with your PicGo Cloud account.
+
+## Commands
+
+Run these from the command palette; they apply to the current note.
+
+- **Publish current note**: convert, upload files, publish and copy the link.
+- **Copy page link**
+- **Open page in browser**
+- **Edit in portal**: open the page in the PicGo Cloud editor.
+- **Withdraw publication**: take the page offline; the note and its link are kept.
+
+**Publish to PicGo** is also in the file menu (right-click a note in the file explorer) and in the editor menu.
+
+## Limitations
+
+- **Pages are invite-only for now.** The page feature is currently open only to invited accounts. Other accounts see "Pages are not enabled for this account yet."
+- **File size.** A single file can be at most 100 MiB in the plugin (the whole file is read into memory, which matters on mobile). Your plan may set a lower single-file limit, and total storage and file count are limited by plan.
+- **Unsupported syntax is converted, not dropped silently.** Highlights, math, diagrams, Dataview queries, image sizes, embedded notes, PDFs and other unsupported embeds, links to unpublished notes, and foldable or nested callouts degrade to plain text, code or simpler Markdown. The confirmation dialog shows how many of each were affected before anything is published.
+
 ## Disclosures
 
 - **Account required.** You need a PicGo Cloud account. Some features and higher limits require a paid plan.
-- **Network use.** The plugin talks only to PicGo Cloud (`cloud.picgo.app` and its API and media hosts) to sign in, upload the files a note references and publish pages. Nothing is sent until you run a publish command.
-- **What is sent.** The converted note body, its title and the files it references. `%%comments%%`, HTML comments and frontmatter properties other than the page options are never sent.
-- **What is written to your vault.** After publishing, the plugin adds `picgo-page`, `picgo-url` and `picgo-client` to the note's frontmatter so the same page is updated next time. It does not touch any other file.
-- **Credentials.** Your sign-in token is stored with Obsidian's secret storage, not in the plugin's `data.json`, so vault sync tools do not carry it to other devices.
+- **Network use.** Nothing is sent until you sign in or run a command. After that the plugin talks only to PicGo Cloud:
+  - `cloud.picgo.app` for the sign-in page;
+  - `api.picgo.app` for the API (sign-in, pages, upload requests);
+  - the storage address the API returns for each file you upload (a pre-signed URL; the file is sent there directly).
+- **What is sent.** The converted note body, its title and the files it references. `%%comments%%`, HTML comments, unreferenced files and frontmatter properties other than the page options (`lang`, `template`, `font`, `outline`) are never sent.
+- **What is written to your vault.** After publishing, the plugin adds `picgo-page` and `picgo-url` to the note's frontmatter so the same page is updated next time. It does not touch any other file or key.
+- **Credentials.** Your sign-in token is stored with Obsidian's secret storage, not in the plugin's `data.json`, so vault sync tools do not carry it to other devices. A sign-in in progress and the device name are kept on this device only (Obsidian local storage), also outside `data.json`. `data.json` holds only the environment, a cache of uploaded files (vault path and content hash → file ID) and the last page versions seen.
 - **No client-side telemetry.** The plugin collects no analytics. PicGo Cloud records server-side request metrics, including the plugin name and version sent in the `X-PicGo-Client` header. See the [privacy policy](https://picgo.app/privacy/).
 
 ## Development
@@ -32,7 +62,13 @@ pnpm lint
 pnpm test
 ```
 
-Manual install for testing: copy `main.js` and `manifest.json` to `<Vault>/.obsidian/plugins/picgo/`, then enable **PicGo** in **Settings → Community plugins**.
+To also check converted notes against the real page compiler, point `PICGO_HUB_DIR` at a PicGo Hub checkout with dependencies installed (the test is skipped otherwise):
+
+```bash
+PICGO_HUB_DIR=$HOME/Project/picgo-hub pnpm test test/hub-contract.test.ts
+```
+
+For a manual test build, copy `main.js` and `manifest.json` to `<Vault>/.obsidian/plugins/picgo/`.
 
 ## Release
 
