@@ -1,14 +1,14 @@
 import { App, PluginSettingTab, Setting } from 'obsidian';
 import type PicGoPlugin from './main';
-import { DEFAULT_HUB_ORIGIN, normalizeHubOrigin } from './hub-origin';
+import { getEnvironment, type EnvironmentId } from './env';
+import { t } from './i18n';
 
 export interface PicGoSettings {
-	/** PicGo Cloud origin. Only changed for staging or self-hosted testing. */
-	hubOrigin: string;
+	environment: EnvironmentId;
 }
 
 export const DEFAULT_SETTINGS: PicGoSettings = {
-	hubOrigin: DEFAULT_HUB_ORIGIN,
+	environment: 'production',
 };
 
 export class PicGoSettingTab extends PluginSettingTab {
@@ -24,15 +24,15 @@ export class PicGoSettingTab extends PluginSettingTab {
 		containerEl.empty();
 
 		new Setting(containerEl)
-			.setName('Server')
-			.setDesc('PicGo Cloud address. Leave as is unless you test against another environment.')
-			.addText((text) =>
-				text
-					.setPlaceholder(DEFAULT_HUB_ORIGIN)
-					.setValue(this.plugin.settings.hubOrigin)
+			.setName(t('settings.environment'))
+			.setDesc(t('settings.environmentDesc'))
+			.addDropdown((dropdown) =>
+				dropdown
+					.addOption('production', t('settings.environmentProduction'))
+					.addOption('staging', t('settings.environmentStaging'))
+					.setValue(getEnvironment(this.plugin.settings.environment).id)
 					.onChange(async (value) => {
-						this.plugin.settings.hubOrigin =
-							normalizeHubOrigin(value) ?? DEFAULT_HUB_ORIGIN;
+						this.plugin.settings.environment = getEnvironment(value).id;
 						await this.plugin.saveSettings();
 					}),
 			);

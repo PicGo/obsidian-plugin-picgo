@@ -1,0 +1,14 @@
+export const PLUGIN_CLIENT = 'obsidian';
+export const AUTH_ACTION = 'picgo-auth';
+export const AUTH_CALLBACK = 'obsidian://picgo-auth';
+export const MANUAL_CODE_PATH = '/login/code';
+export const TOKEN_SECRET_ID = 'picgo-token';
+export const LS_PENDING_LOGIN = 'picgo-pending-login';
+export const LS_DEVICE_NAME = 'picgo-device-name';
+export const FM_PAGE = 'picgo-page';
+export const FM_URL = 'picgo-url';
+export const PAGE_CLIENT_KEY = 'picgo-client';
+export const MAX_MARKDOWN_BYTES = 2 * 1024 * 1024;
+export const MAX_TITLE_CHARS = 240;
+export const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
+export const LOGIN_TTL_MS = 10 * 60 * 1000;
