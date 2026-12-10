@@ -27,6 +27,11 @@ function toHubError(response: HttpResponse, fallbackMessage: string): HubError {
 export class HubClient {
 	constructor(private readonly options: HubClientOptions) {}
 
+	/** Origin of the API, e.g. `https://api.picgo.app` (no trailing slash). */
+	get apiOrigin(): string {
+		return this.options.apiOrigin;
+	}
+
 	/** Resolves with the whole parsed JSON body; throws `HubError` for network and HTTP/API failures. */
 	async request<T>(method: HttpRequest['method'], path: string, body?: unknown, opts?: { auth?: boolean }): Promise<T> {
 		const auth = opts?.auth ?? true;
