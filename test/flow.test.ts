@@ -82,7 +82,7 @@ describe('publishNote', () => {
 		const h = makeHarness({
 			note: { url: 'https://bound.example/p', pageId: 'pg', text: '# T\n%%hidden%%\n![[a.png]]\n' },
 			scripts: {
-				[CREATE]: [ok(pageDetail('pg', 1, { publicUrl: 'https://detail.example/p' }))],
+				[DRAFT]: [(r) => ok(pageDetail('pg', Number(jsonBody(r).draftVersion) + 1, { publicUrl: 'https://detail.example/p' }))],
 				[PREFLIGHT]: [
 					ok({
 						draftVersion: 2,
@@ -95,7 +95,8 @@ describe('publishNote', () => {
 		});
 		await publishNote(h.deps);
 		const summary = h.ui.confirmPublish.mock.calls[0]?.[0];
-		expect(summary?.url).toBe('https://bound.example/p');
+		// The page's own address, never the note's picgo-url (it may belong to the other environment).
+		expect(summary?.url).toBe('https://detail.example/p');
 		expect(summary?.title).toBe('n');
 		expect(summary?.privateAssets).toHaveLength(1);
 		expect(summary?.degradations).toEqual({ commentRemoved: 1 });
@@ -218,18 +219,77 @@ describe('publishNote', () => {
 		expect(h.ui.confirmOverwrite).not.toHaveBeenCalled();
 	});
 
-	it('asks only once when the save conflicts after the user already agreed', async () => {
+	it('asks only once when the save conflicts at the version the user already agreed to', async () => {
 		const h = makeHarness({
 			note: { pageId: 'pg' },
 			data: { pages: { pg: { draftVersion: 3, publicationVersion: 0 } } },
 			scripts: {
 				[CREATE]: [ok(pageDetail('pg', 5))],
-				[DRAFT]: [fail(409, 'PAGE_DRAFT_CONFLICT', { draftVersion: 6 }), draftOk],
+				[DRAFT]: [fail(409, 'PAGE_DRAFT_CONFLICT', { draftVersion: 5 }), draftOk],
 			},
 		});
 		await expect(publishNote(h.deps)).resolves.toMatchObject({ kind: 'published' });
 		expect(h.ui.confirmOverwrite).toHaveBeenCalledTimes(1);
-		expect(bodies(h, DRAFT).map((b) => b.draftVersion)).toEqual([5, 6]);
+	});
+
+	it('asks again when a newer remote version shows up after the user approved an older one', async () => {
+		const h = makeHarness({
+			note: { pageId: 'pg' },
+			data: { pages: { pg: { draftVersion: 3, publicationVersion: 0 } } },
+			scripts: {
+				[CREATE]: [ok(pageDetail('pg', 5))],
+				[DRAFT]: [fail(409, 'PAGE_DRAFT_CONFLICT', { draftVersion: 7 }), draftOk],
+			},
+		});
+		await expect(publishNote(h.deps)).resolves.toMatchObject({ kind: 'published' });
+		expect(h.ui.confirmOverwrite).toHaveBeenCalledTimes(2);
+		expect(bodies(h, DRAFT).map((b) => b.draftVersion)).toEqual([5, 7]);
+	});
+
+	it('does not overwrite the newer remote version when the user declines the second question', async () => {
+		const h = makeHarness({
+			note: { pageId: 'pg' },
+			data: { pages: { pg: { draftVersion: 3, publicationVersion: 0 } } },
+			scripts: {
+				[CREATE]: [ok(pageDetail('pg', 5))],
+				[DRAFT]: [fail(409, 'PAGE_DRAFT_CONFLICT', { draftVersion: 7 }), draftOk],
+			},
+		});
+		h.ui.confirmOverwrite.mockResolvedValueOnce(true).mockResolvedValue(false);
+		await expect(publishNote(h.deps)).resolves.toEqual({ kind: 'cancelled' });
+		expect(bodies(h, DRAFT).map((b) => b.draftVersion)).toEqual([5]);
+		expect(h.hub.count(PREFLIGHT)).toBe(0);
+		expect(h.ui.confirmPublish).not.toHaveBeenCalled();
+	});
+
+	it('does not show the dialog or publish when the preflight describes a newer draft than the one just saved', async () => {
+		// Saved v2, but the preflight already sees v3 (a Portal edit in between).
+		const h = makeHarness({ scripts: { [PREFLIGHT]: [preflight(3, 'c1'), preflight(4, 'c2')] } });
+		h.ui.confirmPublish.mockResolvedValue(false);
+		h.ui.confirmOverwrite.mockResolvedValue(false);
+		await expect(publishNote(h.deps)).resolves.toEqual({ kind: 'cancelled' });
+		expect(h.ui.confirmOverwrite).toHaveBeenCalledTimes(1);
+		expect(h.ui.confirmPublish).not.toHaveBeenCalled();
+		expect(h.hub.count(PUBLISH)).toBe(0);
+		expect(bodies(h, DRAFT)).toHaveLength(1);
+	});
+
+	it('goes back, saves over the approved newer draft and confirms what was saved', async () => {
+		const h = makeHarness({ scripts: { [PREFLIGHT]: [preflight(3, 'c1'), () => preflight(4, 'c2')] } });
+		await expect(publishNote(h.deps)).resolves.toMatchObject({ kind: 'published' });
+		expect(h.ui.confirmOverwrite).toHaveBeenCalledTimes(1);
+		expect(bodies(h, DRAFT).map((b) => b.draftVersion)).toEqual([1, 3]);
+		expect(h.ui.confirmPublish).toHaveBeenCalledTimes(1);
+		expect(bodies(h, PUBLISH).map((b) => b.draftVersion)).toEqual([4]);
+	});
+
+	it('gives up after repeated remote edits between save and preflight', async () => {
+		let version = 10;
+		// Always far ahead of whatever was just saved.
+		const h = makeHarness({ scripts: { [PREFLIGHT]: [() => preflight((version += 100), 'c')] } });
+		await expect(publishNote(h.deps)).rejects.toMatchObject({ code: 'PAGE_DRAFT_CONFLICT' });
+		expect(h.hub.count(PUBLISH)).toBe(0);
+		expect(h.ui.confirmPublish).not.toHaveBeenCalled();
 	});
 
 	it('asks at the conflict when no earlier version check happened, and cancels on refusal', async () => {

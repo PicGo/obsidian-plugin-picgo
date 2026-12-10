@@ -31,19 +31,23 @@ function presignData(overrides: PresignData = {}): PresignData {
 interface SetupOptions {
 	presign?: HttpResponse;
 	put?: HttpResponse | Error;
-	complete?: HttpResponse;
+	complete?: HttpResponse | Error | (HttpResponse | Error)[];
 }
 
 function setup(options: SetupOptions = {}) {
 	const sent: HttpRequest[] = [];
 	const presign = options.presign ?? reply(200, { success: true, data: presignData() });
 	const put = options.put ?? reply(200, '');
-	const complete =
-		options.complete ?? reply(200, { success: true, data: { publicId: 'u', visibility: 'private', previewUrl: 'https://p' } });
+	const completes = [
+		options.complete ?? reply(200, { success: true, data: { publicId: 'u', visibility: 'private', previewUrl: 'https://p' } }),
+	].flat();
 	const transport: Transport = (request) => {
 		sent.push(request);
 		if (request.url.endsWith('/api/upload/private/presign')) return Promise.resolve(presign);
-		if (request.url.endsWith('/api/upload/private/complete')) return Promise.resolve(complete);
+		if (request.url.endsWith('/api/upload/private/complete')) {
+			const next = (completes.length > 1 ? completes.shift() : completes[0]) as HttpResponse | Error;
+			return next instanceof Error ? Promise.reject(next) : Promise.resolve(next);
+		}
 		return put instanceof Error ? Promise.reject(put) : Promise.resolve(put);
 	};
 	const client = new HubClient({
@@ -167,6 +171,31 @@ describe('uploadPrivateFile', () => {
 		);
 		expect(error).toMatchObject({ kind: 'http', status: 0, code: null, message: 'Unexpected upload method' });
 		expect(sent.map((r) => r.method)).toEqual(['POST']);
+	});
+
+	it('retries a lost complete response with the same body and does not presign again', async () => {
+		const okComplete = reply(200, { success: true, data: { publicId: 'u', visibility: 'private', previewUrl: 'https://p' } });
+		const { client, transport, sent } = setup({ complete: [new Error('offline'), okComplete] });
+		const publicId = await uploadPrivateFile(client, transport, { fileName: 'a.png', bytes: new ArrayBuffer(1), contentType: 'image/png' });
+		expect(publicId).toBe('u');
+		expect(sent.filter((r) => isApi(r, 'presign'))).toHaveLength(1);
+		const completes = sent.filter((r) => isApi(r, 'complete'));
+		expect(completes).toHaveLength(2);
+		expect(bodyOf(completes[1] as HttpRequest)).toEqual(bodyOf(completes[0] as HttpRequest));
+	});
+
+	it('gives up after two retries of complete and does not retry http errors', async () => {
+		const offline = setup({ complete: new Error('offline') });
+		await expect(
+			uploadPrivateFile(offline.client, offline.transport, { fileName: 'a.png', bytes: new ArrayBuffer(1), contentType: null }),
+		).rejects.toMatchObject({ kind: 'network' });
+		expect(offline.sent.filter((r) => isApi(r, 'complete'))).toHaveLength(3);
+
+		const refused = setup({ complete: reply(413, { success: false, code: 'QUOTA_EXCEEDED', message: 'q' }) });
+		await expect(
+			uploadPrivateFile(refused.client, refused.transport, { fileName: 'a.png', bytes: new ArrayBuffer(1), contentType: null }),
+		).rejects.toMatchObject({ status: 413 });
+		expect(refused.sent.filter((r) => isApi(r, 'complete'))).toHaveLength(1);
 	});
 
 	it('fails with HubError and skips complete when the PUT returns 403', async () => {

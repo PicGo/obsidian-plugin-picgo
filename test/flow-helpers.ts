@@ -47,11 +47,13 @@ export const draftOk = (r: HttpRequest): HttpResponse => ok(pageDetail('x', Numb
 export function makeHub(events: string[], scripts: Record<string, Scripted[]> = {}) {
 	const sent: { route: string; request: HttpRequest }[] = [];
 	let uploads = 0;
+	// Version of the last draft the fake saved; the default preflight describes that draft.
+	let savedVersion = 1;
 	const defaults: Record<string, Scripted[]> = {
 		'GET /api/pages?limit=1': [ok({ items: [], total: 0 })],
 		'POST /api/pages': [createdOk],
 		'PUT /api/pages/:id/draft': [draftOk],
-		'POST /api/pages/:id/preflight': [ok({ draftVersion: 2, publicationVersion: 0, confirmation: null, privateAssets: [] })],
+		'POST /api/pages/:id/preflight': [() => ok({ draftVersion: savedVersion, publicationVersion: 0, confirmation: null, privateAssets: [] })],
 		'POST /api/pages/:id/publish': [ok({ id: 'x', online: true, publicUrl: 'https://p.example/x', publicationVersion: 1, cacheWindowSeconds: 60 })],
 		'POST /api/pages/:id/withdraw': [ok({ id: 'x', online: false, publicUrl: null, publicationVersion: 2 })],
 		'GET /api/pages/:id': [ok(pageDetail('x', 2, { online: true, publicationVersion: 1 }))],
@@ -74,7 +76,12 @@ export function makeHub(events: string[], scripts: Record<string, Scripted[]> = 
 		if (!queue || queue.length === 0) throw new Error(`unscripted route: ${route}`);
 		const next = queue.length > 1 ? (queue.shift() as Scripted) : (queue[0] as Scripted);
 		if (next === NETWORK_ERROR) return Promise.reject(new Error('offline'));
-		return Promise.resolve(typeof next === 'function' ? next(request) : next);
+		const response = typeof next === 'function' ? next(request) : next;
+		if (route === 'PUT /api/pages/:id/draft' && response.status === 200) {
+			const saved = (response.json as { data?: { draftVersion?: unknown } } | null)?.data?.draftVersion;
+			if (typeof saved === 'number') savedVersion = saved;
+		}
+		return Promise.resolve(response);
 	};
 	const client = new HubClient({
 		apiOrigin: API,

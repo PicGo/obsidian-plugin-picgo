@@ -92,7 +92,8 @@ interface Run {
 	converted: ConvertResult;
 	prepared: PreparedAsset[];
 	draftVersion: number;
-	overwriteApproved: boolean;
+	/** The remote draft version the user agreed to overwrite; a newer remote version asks again. */
+	approvedRemoteVersion: number | null;
 }
 
 const hasCode = (error: unknown, ...codes: string[]): error is HubError =>
@@ -218,6 +219,14 @@ async function reuploadUnavailable(run: Run, error: HubError): Promise<void> {
 	}
 }
 
+/** Asks before overwriting `remoteVersion` unless the user already agreed to exactly that version. */
+async function approveRemoteVersion(run: Run, remoteVersion: number): Promise<boolean> {
+	if (run.approvedRemoteVersion === remoteVersion) return true;
+	if (!(await run.deps.ui.confirmOverwrite())) return false;
+	run.approvedRemoteVersion = remoteVersion;
+	return true;
+}
+
 /** Saves the draft, recovering once from a version conflict or missing assets; null when the user cancels. */
 async function saveDraftStep(run: Run): Promise<PageDetail | null> {
 	const { deps } = run;
@@ -231,10 +240,7 @@ async function saveDraftStep(run: Run): Promise<PageDetail | null> {
 		} else if (hasCode(error, 'PAGE_DRAFT_CONFLICT')) {
 			const serverVersion = detailsOf(error).draftVersion;
 			if (typeof serverVersion !== 'number') throw error;
-			if (!run.overwriteApproved) {
-				if (!(await deps.ui.confirmOverwrite())) return null;
-				run.overwriteApproved = true;
-			}
+			if (!(await approveRemoteVersion(run, serverVersion))) return null;
 			run.draftVersion = serverVersion;
 		} else {
 			throw error;
@@ -260,11 +266,10 @@ export async function publishNote(deps: PublishDeps): Promise<PublishOutcome> {
 	if (!bound) return CANCELLED;
 	const { id, detail } = bound;
 
-	const run: Run = { deps, id, converted, prepared: [], draftVersion: detail.draftVersion, overwriteApproved: false };
+	const run: Run = { deps, id, converted, prepared: [], draftVersion: detail.draftVersion, approvedRemoteVersion: null };
 	const recorded = data.pages[id];
 	if (recorded && recorded.draftVersion !== detail.draftVersion) {
-		if (!(await ui.confirmOverwrite())) return CANCELLED;
-		run.overwriteApproved = true;
+		if (!(await approveRemoteVersion(run, detail.draftVersion))) return CANCELLED;
 	}
 
 	for (const [index, asset] of converted.assets.entries()) {
@@ -277,9 +282,20 @@ export async function publishNote(deps: PublishDeps): Promise<PublishOutcome> {
 		const saved = await saveDraftStep(run);
 		if (!saved) return CANCELLED;
 		const preflight = await preflightPage(client, id);
+		if (preflight.draftVersion !== saved.draftVersion) {
+			// The page was edited elsewhere between the save and the preflight: what the dialog would
+			// describe is not what this device saved, and publishing would make that other draft public.
+			if (round >= CONFIRMATION_ROUNDS) {
+				throw new HubError('http', 409, 'PAGE_DRAFT_CONFLICT', 'Draft changed on the server', { draftVersion: preflight.draftVersion });
+			}
+			if (!(await approveRemoteVersion(run, preflight.draftVersion))) return CANCELLED;
+			run.draftVersion = preflight.draftVersion;
+			continue;
+		}
 		const summary: PublishSummary = {
 			title: converted.title,
-			url: note.binding().url ?? saved.publicUrl,
+			// The page's own address; the note's `picgo-url` can belong to the other environment.
+			url: saved.publicUrl,
 			privateAssets: preflight.privateAssets,
 			degradations: converted.degradations,
 		};

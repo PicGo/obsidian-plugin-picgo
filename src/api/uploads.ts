@@ -4,6 +4,7 @@ import type { HttpRequest, HttpResponse, Transport } from './transport';
 
 const MAX_FILENAME_LENGTH = 255;
 const MAX_EXTENSION_LENGTH = 32;
+const COMPLETE_RETRIES = 2;
 
 interface PresignData {
 	objectKey: string;
@@ -102,10 +103,16 @@ export async function uploadPrivateFile(
 		throw new HubError('http', response.status, null, 'Upload failed');
 	}
 
-	await c.request('POST', '/api/upload/private/complete', {
-		objectKey: presign.objectKey,
-		publicId: presign.publicId,
-		filename,
-	});
-	return presign.publicId;
+	// The Hub replays an identical completion, so a lost response is retried with the same body
+	// instead of uploading the file again.
+	const completeBody = { objectKey: presign.objectKey, publicId: presign.publicId, filename };
+	for (let attempt = 0; ; attempt++) {
+		try {
+			await c.request('POST', '/api/upload/private/complete', completeBody);
+			return presign.publicId;
+		} catch (error) {
+			const retryable = error instanceof HubError && error.kind === 'network' && attempt < COMPLETE_RETRIES;
+			if (!retryable) throw error;
+		}
+	}
 }
