@@ -17,8 +17,8 @@ export class PicGoSettingTab extends PluginSettingTab {
 	}
 
 	display(): void {
-		this.stopListening?.();
-		this.stopListening = this.session.onAuthChange(() => this.display());
+		// Subscribe once per time the tab is shown; the callback re-renders, so it must not subscribe again.
+		this.stopListening ??= this.session.onAuthChange(() => this.display());
 
 		const { containerEl } = this;
 		containerEl.empty();

@@ -41,6 +41,7 @@ export const en = {
 	'publish.doneNoCopy': 'Published.',
 	'publish.cacheDelay': 'Updates may take about {{minutes}} min to appear.',
 	'publish.running': 'Another publish or withdraw is still in progress.',
+	'publish.waitForCurrent': 'Wait for the current operation to finish.',
 	'page.noUrl': 'This note has no published link yet.',
 	'page.linkCopied': 'Link copied.',
 	'page.copyFailed': 'Could not copy the link.',

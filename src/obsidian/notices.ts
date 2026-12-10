@@ -1,6 +1,6 @@
 import { Notice } from 'obsidian';
 import { t, type MessageKey } from '../i18n';
-import { toUserError, type UserLink } from '../publish/user-error';
+import { describeUnknownError, isKnownError, toUserError, type UserLink } from '../publish/user-error';
 
 const DEFAULT_DURATION_MS = 8000;
 
@@ -24,8 +24,12 @@ export function showNotice(message: string, links: UserLink[] = [], duration = D
 	);
 }
 
-/** Shows a failure in words the user can act on; never the raw error, a stack or a token. */
-export function showError(error: unknown, portalOrigin: string): void {
+/**
+ * Shows a failure in words the user can act on; never the raw error, a stack or a token.
+ * An unexpected error is logged as `context` (a fixed label) plus its class name, nothing else.
+ */
+export function showError(error: unknown, portalOrigin: string, context: string): void {
+	if (!isKnownError(error)) console.error(`PicGo: ${context}`, describeUnknownError(error));
 	const { message, links } = toUserError(error, portalOrigin);
 	showNotice(message, links);
 }

@@ -8,7 +8,7 @@ import { PublishError } from '../src/publish/flow';
 import { sha256Hex } from '../src/publish/hash';
 import { resolveRelativePath } from '../src/publish/paths';
 import { DEFAULT_DATA, normalizePluginData } from '../src/publish/state';
-import { toUserError } from '../src/publish/user-error';
+import { describeUnknownError, isKnownError, toUserError } from '../src/publish/user-error';
 
 afterEach(() => setLocale('en'));
 
@@ -121,5 +121,14 @@ describe('toUserError', () => {
 		expect(result.message).toBe('Something went wrong. Try again.');
 		expect(result.message).not.toContain('abc123');
 		expect(result.links).toEqual([]);
+	});
+
+	it('logs only the class name of an unexpected error, never its text', () => {
+		expect(describeUnknownError(new TypeError('token abc123 leaked'))).toBe('TypeError');
+		expect(describeUnknownError('token abc123')).toBe('string');
+		expect(describeUnknownError(undefined)).toBe('undefined');
+		expect(isKnownError(new Error('x'))).toBe(false);
+		expect(isKnownError(new PublishError('error.fileTooLargeLocal', { name: 'a' }))).toBe(true);
+		expect(isKnownError(new HubError('http', 500, null, 'x'))).toBe(true);
 	});
 });

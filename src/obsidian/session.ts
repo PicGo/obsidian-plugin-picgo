@@ -5,11 +5,13 @@ import { exchangeCode, revokeCurrentToken } from '../api/tokens';
 import { obsidianTransport } from '../api/transport-obsidian';
 import { LoginFlow, type CallbackResult, type LoginMode } from '../auth/login';
 import { parsePendingLogin } from '../auth/pending';
+import { ListenerSet } from '../auth/listeners';
 import { TokenStore } from '../auth/token-store';
 import { LS_DEVICE_NAME, LS_PENDING_LOGIN } from '../constants';
 import { defaultDeviceName, normalizeDeviceName } from '../device';
 import { getEnvironment, type Environment, type EnvironmentId } from '../env';
 import { t, type MessageKey } from '../i18n';
+import { BusyGuard } from '../publish/busy';
 import type { PluginData } from '../publish/state';
 import { ManualCodeModal } from './login-ui';
 import { openExternal, showError, showNotice } from './notices';
@@ -36,10 +38,10 @@ const LOGIN_RESULT_MESSAGES: Record<CallbackResult, MessageKey> = {
 export class Session {
 	private readonly tokens: TokenStore;
 	private readonly login: LoginFlow;
-	private readonly listeners = new Set<() => void>();
+	private readonly listeners = new ListenerSet();
 	private unauthorizedShown = false;
 	private signingOut = false;
-	private busy = false;
+	private readonly publishGuard = new BusyGuard();
 
 	constructor(
 		private readonly plugin: Plugin,
@@ -89,22 +91,20 @@ export class Session {
 
 	/** Runs `task` unless another publish or withdraw is running; the notice tells the user why nothing happened. */
 	async exclusive(task: () => Promise<void>): Promise<void> {
-		if (this.busy) {
-			showNotice(t('publish.running'));
-			return;
-		}
-		this.busy = true;
-		try {
-			await task();
-		} finally {
-			this.busy = false;
-		}
+		if (!(await this.publishGuard.run(task))) showNotice(t('publish.running'));
 	}
 
-	/** Shows a failure, except an expired sign-in, which `handleUnauthorized` has already reported. */
-	reportError(error: unknown): void {
+	/** True (with a notice) while a publish or withdraw runs; it works on data that sign-out and environment switch replace. */
+	private rejectWhileBusy(): boolean {
+		if (!this.publishGuard.isBusy) return false;
+		showNotice(t('publish.waitForCurrent'));
+		return true;
+	}
+
+	/** Shows a failure, except an expired sign-in, which `handleUnauthorized` has already reported. `context` is a fixed label for the console. */
+	reportError(error: unknown, context: string): void {
 		if (error instanceof HubError && error.status === 401 && this.unauthorizedShown) return;
-		showError(error, this.portalOrigin);
+		showError(error, this.portalOrigin, context);
 	}
 
 	/** Tells the user to sign in and takes them to the plugin settings when Obsidian lets us. */
@@ -114,8 +114,7 @@ export class Session {
 	}
 
 	onAuthChange(listener: () => void): () => void {
-		this.listeners.add(listener);
-		return () => this.listeners.delete(listener);
+		return this.listeners.subscribe(listener);
 	}
 
 	// ----- device name -----
@@ -136,7 +135,7 @@ export class Session {
 		try {
 			await this.login.start(mode, this.portalOrigin);
 		} catch (error) {
-			this.reportError(error);
+			this.reportError(error, 'sign-in start failed');
 			return;
 		}
 		if (mode === 'manual') {
@@ -157,7 +156,7 @@ export class Session {
 			if (result === 'ok') this.notifyAuthChange();
 		} catch (error) {
 			if (error instanceof TokenSaveError) showNotice(t('login.saveFailed'));
-			else this.reportError(error);
+			else this.reportError(error, 'sign-in failed');
 		}
 	}
 
@@ -174,6 +173,7 @@ export class Session {
 
 	/** Revokes the token on the server (a failure does not stop the sign-out), then forgets it on this device. */
 	async signOut(): Promise<void> {
+		if (this.rejectWhileBusy()) return;
 		let revoked = true;
 		this.signingOut = true;
 		try {
@@ -193,6 +193,10 @@ export class Session {
 	/** Pages and uploaded files of one server mean nothing on the other, so they are dropped with the token. */
 	async setEnvironment(id: EnvironmentId): Promise<void> {
 		if (getEnvironment(id).id === this.data.environment) return;
+		if (this.rejectWhileBusy()) {
+			this.notifyAuthChange();
+			return;
+		}
 		this.data.environment = getEnvironment(id).id;
 		this.data.assetCache = {};
 		this.data.pages = {};
@@ -201,7 +205,7 @@ export class Session {
 		try {
 			await this.saveData();
 		} catch (error) {
-			this.reportError(error);
+			this.reportError(error, 'save settings failed');
 		}
 		this.notifyAuthChange();
 		showNotice(t('settings.environmentChanged'));
@@ -238,6 +242,6 @@ export class Session {
 	}
 
 	private notifyAuthChange(): void {
-		for (const listener of this.listeners) listener();
+		this.listeners.notify();
 	}
 }

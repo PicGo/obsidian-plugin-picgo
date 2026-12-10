@@ -50,7 +50,7 @@ export async function runPublish(session: Session, file: TFile): Promise<void> {
 			showNotice(message, [{ label: t('link.openInBrowser'), url: outcome.url }], SUCCESS_NOTICE_MS);
 		} catch (error) {
 			progress.hide();
-			session.reportError(error);
+			session.reportError(error, 'publish failed');
 		}
 	});
 }
@@ -77,7 +77,7 @@ export async function runWithdraw(session: Session, file: TFile): Promise<void> 
 			showNotice(t(result === 'withdrawn' ? 'withdraw.done' : 'withdraw.notPublished'));
 		} catch (error) {
 			progress.hide();
-			session.reportError(error);
+			session.reportError(error, 'withdraw failed');
 		}
 	});
 }

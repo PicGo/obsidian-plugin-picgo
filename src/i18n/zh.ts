@@ -42,6 +42,7 @@ export const zh = {
 	'publish.doneNoCopy': '已发布。',
 	'publish.cacheDelay': '更新可能需要约 {{minutes}} 分钟生效。',
 	'publish.running': '另一个发布或撤回操作仍在进行。',
+	'publish.waitForCurrent': '请等待当前操作完成。',
 	'page.noUrl': '这篇笔记还没有已发布的链接。',
 	'page.linkCopied': '链接已复制。',
 	'page.copyFailed': '无法复制链接。',
