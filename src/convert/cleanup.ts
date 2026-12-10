@@ -10,6 +10,8 @@ export interface StepContext {
 	assets: AssetRegistry;
 	/** Hides `text` from every later step; it is put back verbatim when the segment is finished. */
 	stash(text: string): string;
+	/** Rewrites the content of the placeholders found in `text` (e.g. a code span that runs over several lines). */
+	mapStashed(text: string, fn: (stashed: string) => string): string;
 }
 
 /** One transformation of a text segment (a run of lines between fenced code blocks). */
@@ -42,6 +44,11 @@ export class Stash {
 	put(text: string): string {
 		this.items.push(text);
 		return `${this.marker}${this.items.length - 1}${this.marker}`;
+	}
+
+	/** Replaces each placeholder in `text` by a new one holding `fn(original content)`. */
+	map(text: string, fn: (stashed: string) => string): string {
+		return text.replace(this.pattern, (_match, index: string) => this.put(fn(this.restore(this.items[Number(index)] ?? ''))));
 	}
 
 	restore(text: string): string {

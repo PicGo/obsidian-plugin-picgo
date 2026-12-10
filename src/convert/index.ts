@@ -10,20 +10,26 @@ import {
 	type TextStep,
 } from './cleanup';
 import { AssetRegistry } from './assets';
+import { convertCalloutsStep } from './callouts';
 import { convertEmbedsStep } from './embeds';
 import { pageFrontmatter, pageTitle, stripFrontmatter } from './frontmatter';
+import { convertLinksStep } from './links';
 import { splitSegments } from './segments';
 import type { ConvertInput, ConvertResult, DegradationKind } from './types';
 
 /**
  * Steps every text segment goes through, in order. Inline code is already hidden behind placeholders
  * when they run, so they never see code spans. Fenced code blocks skip them entirely.
- * Embeds come right after comment removal (a commented-out embed must not register an asset) and hide
- * what they write from the later steps. Later tasks insert callouts and links after math.
+ * Callouts come right after comment removal (a commented-out callout is gone) and before embeds and
+ * links, which then also see the callout body lines. Embeds (a commented-out embed must not register an
+ * asset) hide what they write from the later steps, except the `[[note]]` of a note embed. The link step
+ * turns that and every other note link into a page link or text, and hides what it writes.
  */
 const TEXT_STEPS: TextStep[] = [
 	removeComments,
+	convertCalloutsStep,
 	convertEmbedsStep,
+	convertLinksStep,
 	convertBlockMath,
 	convertInlineMath,
 	unwrapHighlights,
@@ -36,11 +42,15 @@ const SPECIAL_FENCES: Record<string, DegradationKind> = {
 	dataviewjs: 'dataview',
 };
 
-function convertTextSegment(text: string, base: Omit<StepContext, 'stash'>): string {
+function convertTextSegment(text: string, base: Omit<StepContext, 'stash' | 'mapStashed'>): string {
 	const stash = Stash.forText(text);
 	// Without a free placeholder character nothing can be hidden safely; never let the segment through unprocessed.
 	if (!stash) throw new Error('Cannot convert this note: too many private-use characters');
-	const ctx: StepContext = { ...base, stash: (value) => stash.put(value) };
+	const ctx: StepContext = {
+		...base,
+		stash: (value) => stash.put(value),
+		mapStashed: (value, fn) => stash.map(value, fn),
+	};
 	let current = protectInlineCode(text, stash);
 	for (const step of TEXT_STEPS) current = step(current, ctx);
 	return stash.restore(current);

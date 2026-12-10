@@ -144,7 +144,9 @@ describe('convertNote embeds', () => {
 		expect(missing.assets).toEqual([]);
 
 		const note = run('a ![[Other note]] b ![[Other note#Head|alias]]\n');
-		expect(note.markdown).toMatch(/\na \[\[Other note\]\] b \[\[Other note#Head\|alias\]\]\n$/);
+		// The link step turns the plain wikilinks of note embeds into text (this resolver publishes no note).
+		expect(note.markdown).toMatch(/\na Other note b alias\n$/);
+		expect(count(note, 'unpublishedLink')).toBe(2);
 		expect(count(note, 'noteEmbed')).toBe(2);
 		expect(note.assets).toEqual([]);
 	});

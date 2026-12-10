@@ -1,8 +1,8 @@
 /** A fence segment is kept verbatim, including its opening and closing lines. */
 export type Segment = { type: 'text'; lines: string[] } | { type: 'fence'; info: string; lines: string[] };
 
-const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})(.*)$/;
-const FENCE_CLOSE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/;
+export const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})(.*)$/;
+export const FENCE_CLOSE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/;
 
 /** Splits a note body into text segments and fenced code blocks (``` and ~~~). */
 export function splitSegments(body: string): Segment[] {
