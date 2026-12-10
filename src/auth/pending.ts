@@ -10,3 +10,8 @@ export function parsePendingLogin(value: unknown): PendingLogin | null {
 	if (typeof expiresAt !== 'number' || !Number.isFinite(expiresAt)) return null;
 	return { state, verifier, mode, expiresAt };
 }
+
+/** A manual login that can still be finished: the code box can be opened again against it. */
+export function isResumableManualLogin(pending: PendingLogin | null, now: number): boolean {
+	return pending !== null && pending.mode === 'manual' && now <= pending.expiresAt;
+}

@@ -2,6 +2,7 @@ import { describe, expect, it, vi, type Mock } from 'vitest';
 import { HubError } from '../src/api/errors';
 import { buildLoginUrl, LoginFlow, type LoginDeps, type PendingLogin } from '../src/auth/login';
 import { LOGIN_TTL_MS } from '../src/constants';
+import { SessionGeneration } from '../src/auth/generation';
 
 const PORTAL = 'https://cloud.picgo.app';
 
@@ -16,6 +17,7 @@ function setup(overrides: Partial<LoginDeps> = {}) {
 		now: vi.fn(() => store.time),
 		exchange: vi.fn((_code: string, _verifier: string) => Promise.resolve('tok')),
 		saveToken: vi.fn<(token: string) => void>(),
+		generation: new SessionGeneration(),
 	};
 	return { deps: mocks, store, flow: new LoginFlow({ ...mocks, ...overrides }) };
 }

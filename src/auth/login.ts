@@ -1,4 +1,5 @@
 import { AUTH_CALLBACK, LOGIN_TTL_MS, MANUAL_CODE_PATH } from '../constants';
+import type { SessionGeneration } from './generation';
 import { challengeFor, createState, createVerifier } from './pkce';
 
 export type LoginMode = 'app' | 'manual';
@@ -18,9 +19,11 @@ export interface LoginDeps {
 	now(): number;
 	exchange(code: string, verifier: string): Promise<string>;
 	saveToken(token: string): void;
+	/** Shared with sign-out and the environment switch: a login that started before one of them must not store anything. */
+	generation: SessionGeneration;
 }
 
-export type CallbackResult = 'ok' | 'no-pending' | 'expired' | 'state-mismatch' | 'missing-code';
+export type CallbackResult = 'ok' | 'superseded' | 'no-pending' | 'expired' | 'state-mismatch' | 'missing-code';
 
 export function buildLoginUrl(
 	portalOrigin: string,
@@ -38,13 +41,17 @@ export function buildLoginUrl(
 export class LoginFlow {
 	constructor(private readonly deps: LoginDeps) {}
 
-	async start(mode: LoginMode, portalOrigin: string): Promise<void> {
+	/** False when the session changed while the login was being prepared; nothing was saved or opened then. */
+	async start(mode: LoginMode, portalOrigin: string): Promise<boolean> {
+		const ticket = this.deps.generation.begin();
 		const state = createState();
 		const verifier = createVerifier();
 		const challenge = await challengeFor(verifier);
+		if (!ticket.isCurrent()) return false;
 		const callback = mode === 'app' ? AUTH_CALLBACK : portalOrigin + MANUAL_CODE_PATH;
 		this.deps.savePending({ state, verifier, mode, expiresAt: this.deps.now() + LOGIN_TTL_MS });
 		this.deps.openUrl(buildLoginUrl(portalOrigin, { callback, state, challenge }));
+		return true;
 	}
 
 	async handleCallback(params: Record<string, string>): Promise<CallbackResult> {
@@ -75,9 +82,13 @@ export class LoginFlow {
 	/** Clears the pending login before exchanging, so a code can only be used once. */
 	private async consume(pending: PendingLogin, code: string | undefined): Promise<CallbackResult> {
 		if (code === undefined || code === '') return 'missing-code';
+		const ticket = this.deps.generation.begin();
 		this.deps.savePending(null);
 		const token = await this.deps.exchange(code, pending.verifier);
+		// The token belongs to the server this login was started against; it is useless (and unsafe) anywhere else.
+		if (!ticket.isCurrent()) return 'superseded';
 		this.deps.saveToken(token);
+		this.deps.generation.invalidate();
 		return 'ok';
 	}
 }

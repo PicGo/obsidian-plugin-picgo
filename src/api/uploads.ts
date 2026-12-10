@@ -5,6 +5,7 @@ import type { HttpRequest, HttpResponse, Transport } from './transport';
 const MAX_FILENAME_LENGTH = 255;
 const MAX_EXTENSION_LENGTH = 32;
 const COMPLETE_RETRIES = 2;
+const FORBIDDEN_UPLOAD_HEADERS = new Set(['authorization', 'x-picgo-client']);
 
 interface PresignData {
 	objectKey: string;
@@ -88,6 +89,10 @@ export async function uploadPrivateFile(
 	const presign = readPresign(await c.request('POST', '/api/upload/private/presign', presignBody));
 	if (presign.method !== 'PUT') throw new HubError('http', 0, null, 'Unexpected upload method');
 	const url = resolveUploadUrl(c, presign.uploadUrl);
+	// The storage host must never receive the Hub token or the client header, whatever the response says.
+	if (Object.keys(presign.headers).some((name) => FORBIDDEN_UPLOAD_HEADERS.has(name.toLowerCase()))) {
+		throw new HubError('http', 0, null, 'Unexpected upload headers');
+	}
 
 	const put: HttpRequest = { url, method: 'PUT', headers: presign.headers, body: f.bytes };
 	const contentTypeHeader = Object.keys(presign.headers).find((name) => name.toLowerCase() === 'content-type');

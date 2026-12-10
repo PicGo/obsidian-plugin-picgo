@@ -61,10 +61,11 @@ export async function runWithdraw(session: Session, file: TFile): Promise<void> 
 		session.requireSignIn();
 		return;
 	}
-	if (!(await confirmWithdraw(session.app))) return;
 	await session.exclusive(async () => {
 		const progress = new ProgressNotice();
 		try {
+			// Inside the guard and the boundary: the dialog stays open while no publish or sign-out can start.
+			if (!(await confirmWithdraw(session.app))) return;
 			progress.update('progress.withdrawing');
 			const result = await withdrawNote({
 				client: session.client(),

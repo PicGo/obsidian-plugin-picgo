@@ -66,12 +66,13 @@ function describeHubError(error: HubError): ErrorDescription {
 		case 'PAGE_MARKDOWN_STRUCTURE':
 			return { key: 'error.noteTooComplex', links: [] };
 	}
-	return { key: 'error.generic', vars: { message: error.message }, links: [] };
+	// The server's own text (an HTML error page, an unexpected JSON body) is never shown.
+	if (error.status <= 0) return { key: 'error.unexpected', links: [] };
+	return { key: 'error.generic', vars: { status: error.status }, links: [] };
 }
 
 /** Maps any thrown value to a localizable message key, its variables and the help links to offer. */
 export function describeError(error: unknown): ErrorDescription {
 	if (error instanceof HubError) return describeHubError(error);
-	const message = error instanceof Error ? error.message : String(error);
-	return { key: 'error.generic', vars: { message }, links: [] };
+	return { key: 'error.unexpected', links: [] };
 }

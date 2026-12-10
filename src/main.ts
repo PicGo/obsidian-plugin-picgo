@@ -13,7 +13,7 @@ export default class PicGoPlugin extends Plugin {
 		const session = new Session(this, normalizePluginData(await this.loadData()));
 		this.addSettingTab(new PicGoSettingTab(this.app, this, session));
 		this.registerObsidianProtocolHandler(AUTH_ACTION, (params) => {
-			void session.handleAuthCallback(params);
+			void session.attempt('sign-in callback failed', () => session.handleAuthCallback(params));
 		});
 		registerCommands(this, session);
 	}

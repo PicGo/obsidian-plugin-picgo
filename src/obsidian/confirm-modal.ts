@@ -1,6 +1,7 @@
 import { Modal, Setting, type App } from 'obsidian';
 import { t } from '../i18n';
 import type { PublishSummary, PublishUi } from '../publish/flow';
+import { describeAffectedPages } from '../publish/affected';
 import { describeDegradations } from '../publish/degradations';
 import type { MessageKey } from '../i18n';
 import type { ProgressNotice } from './notices';
@@ -109,9 +110,8 @@ export class ModalPublishUi implements PublishUi {
 					const ul = el.createEl('ul');
 					for (const file of files) {
 						const item = ul.createEl('li', { text: file.fileName });
-						const titles = [...new Set(file.affectedPages.map((page) => page.title))];
-						if (titles.length > 0) {
-							item.createDiv({ cls: 'setting-item-description', text: t('confirm.alsoUsedBy', { titles: titles.join(', ') }) });
+						for (const line of describeAffectedPages(file)) {
+							item.createDiv({ cls: 'setting-item-description', text: line });
 						}
 					}
 				}

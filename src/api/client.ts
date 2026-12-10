@@ -53,7 +53,13 @@ export class HubClient {
 			throw new HubError('network', 0, null, error instanceof Error ? error.message : String(error));
 		}
 
-		if (response.status === 401 && auth) this.options.onUnauthorized();
+		if (response.status === 401 && auth) {
+			try {
+				this.options.onUnauthorized();
+			} catch {
+				// The 401 itself is what the caller has to see.
+			}
+		}
 
 		const ok = response.status >= 200 && response.status < 300;
 		if (!ok) throw toHubError(response, `HTTP ${response.status}`);

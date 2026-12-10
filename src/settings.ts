@@ -31,9 +31,9 @@ export class PicGoSettingTab extends PluginSettingTab {
 					.addOption('production', t('settings.environmentProduction'))
 					.addOption('staging', t('settings.environmentStaging'))
 					.setValue(getEnvironment(this.session.data.environment).id)
-					.onChange(async (value) => {
-						await this.session.setEnvironment(getEnvironment(value).id);
-					}),
+					.onChange((value) =>
+						this.session.attempt('switch environment failed', () => this.session.setEnvironment(getEnvironment(value).id)),
+					),
 			);
 
 		new Setting(containerEl)
@@ -54,20 +54,27 @@ export class PicGoSettingTab extends PluginSettingTab {
 					button.setButtonText(t('settings.manageDevices')).onClick(() => openExternal(`${this.session.portalOrigin}/profile`)),
 				)
 				.addButton((button) =>
-					button.setButtonText(t('settings.signOut')).onClick(() => void this.session.signOut()),
+					button.setButtonText(t('settings.signOut')).onClick(() => void this.session.attempt('sign out failed', () => this.session.signOut())),
 				);
 		} else {
-			account
-				.setDesc(t('settings.signedOut'))
-				.addButton((button) =>
-					button
-						.setButtonText(t('settings.signIn'))
-						.setCta()
-						.onClick(() => void this.session.startLogin('app')),
-				)
-				.addButton((button) =>
-					button.setButtonText(t('settings.signInManual')).onClick(() => void this.session.startLogin('manual')),
-				);
+			const resumable = this.session.hasResumableManualLogin();
+			account.setDesc(t(resumable ? 'settings.signedOutResumable' : 'settings.signedOut'));
+			const start = (mode: 'app' | 'manual') => void this.session.attempt('sign-in start failed', () => this.session.startLogin(mode));
+			if (resumable) {
+				// The code of the sign-in that is already waiting; a new login would replace its verifier.
+				account
+					.addButton((button) =>
+						button
+							.setButtonText(t('login.enterCode'))
+							.setCta()
+							.onClick(() => this.session.resumeManualLogin()),
+					)
+					.addButton((button) => button.setButtonText(t('login.startAgain')).onClick(() => start('manual')));
+			} else {
+				account
+					.addButton((button) => button.setButtonText(t('settings.signIn')).setCta().onClick(() => start('app')))
+					.addButton((button) => button.setButtonText(t('settings.signInManual')).onClick(() => start('manual')));
+			}
 		}
 	}
 

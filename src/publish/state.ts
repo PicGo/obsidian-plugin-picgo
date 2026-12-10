@@ -45,3 +45,34 @@ export function normalizePluginData(raw: unknown): PluginData {
 	);
 	return { environment: getEnvironment(record.environment).id, assetCache, pages };
 }
+
+export interface EnvironmentSwitchOps {
+	/** Stops logins and sign-outs that are still in flight from touching the new session. */
+	invalidateSession(): void;
+	clearToken(): void;
+	clearPendingLogin(): void;
+	save(): Promise<void>;
+}
+
+/**
+ * Pages and uploaded files of one server mean nothing on the other, so they go with the token. The token is
+ * dropped first; if persisting fails the in-memory data goes back to the previous environment and the error
+ * is rethrown.
+ */
+export async function switchEnvironment(data: PluginData, id: EnvironmentId, ops: EnvironmentSwitchOps): Promise<void> {
+	const previous = { environment: data.environment, assetCache: data.assetCache, pages: data.pages };
+	ops.invalidateSession();
+	ops.clearToken();
+	try {
+		ops.clearPendingLogin();
+		data.environment = getEnvironment(id).id;
+		data.assetCache = {};
+		data.pages = {};
+		await ops.save();
+	} catch (error) {
+		data.environment = previous.environment;
+		data.assetCache = previous.assetCache;
+		data.pages = previous.pages;
+		throw error;
+	}
+}

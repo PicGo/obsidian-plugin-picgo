@@ -3,8 +3,10 @@ import { HubClient } from '../api/client';
 import { HubError } from '../api/errors';
 import { exchangeCode, revokeCurrentToken } from '../api/tokens';
 import { obsidianTransport } from '../api/transport-obsidian';
+import { SessionGeneration } from '../auth/generation';
 import { LoginFlow, type CallbackResult, type LoginMode } from '../auth/login';
-import { parsePendingLogin } from '../auth/pending';
+import { isResumableManualLogin, parsePendingLogin } from '../auth/pending';
+import { signOutOnce } from '../auth/sign-out';
 import { ListenerSet } from '../auth/listeners';
 import { TokenStore } from '../auth/token-store';
 import { LS_DEVICE_NAME, LS_PENDING_LOGIN } from '../constants';
@@ -12,7 +14,7 @@ import { defaultDeviceName, normalizeDeviceName } from '../device';
 import { getEnvironment, type Environment, type EnvironmentId } from '../env';
 import { t, type MessageKey } from '../i18n';
 import { BusyGuard } from '../publish/busy';
-import type { PluginData } from '../publish/state';
+import { switchEnvironment, type PluginData } from '../publish/state';
 import { ManualCodeModal } from './login-ui';
 import { openExternal, showError, showNotice } from './notices';
 import { openPluginSettings } from './open-settings';
@@ -28,6 +30,7 @@ const LOGIN_RESULT_MESSAGES: Record<CallbackResult, MessageKey> = {
 	expired: 'login.expired',
 	'state-mismatch': 'login.stateMismatch',
 	'missing-code': 'login.missingCode',
+	superseded: 'login.superseded',
 };
 
 /**
@@ -42,6 +45,8 @@ export class Session {
 	private unauthorizedShown = false;
 	private signingOut = false;
 	private readonly publishGuard = new BusyGuard();
+	/** Bumped by sign-out, environment switch and every finished login; see `SessionGeneration`. */
+	private readonly generation = new SessionGeneration();
 
 	constructor(
 		private readonly plugin: Plugin,
@@ -56,6 +61,7 @@ export class Session {
 			now: () => Date.now(),
 			exchange: (code, verifier) => exchangeCode(this.client(), { code, verifier, deviceName: this.deviceName() }),
 			saveToken: (token) => this.storeToken(token),
+			generation: this.generation,
 		});
 	}
 
@@ -107,6 +113,15 @@ export class Session {
 		showError(error, this.portalOrigin, context);
 	}
 
+	/** Runs an async entry point (command, menu item, settings control) and reports whatever it throws. `context` is a fixed label. */
+	async attempt(context: string, task: () => void | Promise<void>): Promise<void> {
+		try {
+			await task();
+		} catch (error) {
+			this.reportError(error, context);
+		}
+	}
+
 	/** Tells the user to sign in and takes them to the plugin settings when Obsidian lets us. */
 	requireSignIn(): void {
 		showNotice(t('login.required'));
@@ -131,18 +146,30 @@ export class Session {
 
 	// ----- login -----
 
+	/** True while an unexpired manual sign-in waits for its code (it survives an Obsidian restart). */
+	hasResumableManualLogin(): boolean {
+		return isResumableManualLogin(parsePendingLogin(this.plugin.app.loadLocalStorage(LS_PENDING_LOGIN)), Date.now());
+	}
+
+	/** Opens the code box against the sign-in already in progress, without starting a new one. */
+	resumeManualLogin(): void {
+		this.openManualCodeModal();
+	}
+
 	async startLogin(mode: LoginMode): Promise<void> {
 		try {
-			await this.login.start(mode, this.portalOrigin);
+			if (!(await this.login.start(mode, this.portalOrigin))) return;
 		} catch (error) {
 			this.reportError(error, 'sign-in start failed');
 			return;
 		}
-		if (mode === 'manual') {
-			new ManualCodeModal(this.plugin.app, (code) => {
-				void this.completeLogin(() => this.login.submitManualCode(code));
-			}).open();
-		}
+		if (mode === 'manual') this.openManualCodeModal();
+	}
+
+	private openManualCodeModal(): void {
+		new ManualCodeModal(this.plugin.app, (code) => {
+			void this.completeLogin(() => this.login.submitManualCode(code));
+		}).open();
 	}
 
 	handleAuthCallback(params: Record<string, string>): Promise<void> {
@@ -174,19 +201,23 @@ export class Session {
 	/** Revokes the token on the server (a failure does not stop the sign-out), then forgets it on this device. */
 	async signOut(): Promise<void> {
 		if (this.rejectWhileBusy()) return;
-		let revoked = true;
 		this.signingOut = true;
+		let outcome;
 		try {
-			await revokeCurrentToken(this.client());
-		} catch (error) {
-			// A 401 means the token was already invalid, which is what we wanted.
-			revoked = error instanceof HubError && error.status === 401;
+			outcome = await signOutOnce(this.generation, {
+				revoke: () => revokeCurrentToken(this.client()),
+				clearToken: () => this.clearToken(),
+			});
 		} finally {
 			this.signingOut = false;
 		}
-		this.clearToken();
+		// A login or environment switch that finished meanwhile owns the stored token now.
+		if (!outcome.cleared) {
+			this.notifyAuthChange();
+			return;
+		}
 		this.notifyAuthChange();
-		if (revoked) showNotice(t('logout.done'));
+		if (outcome.revoked) showNotice(t('logout.done'));
 		else showNotice(t('logout.revokeFailed'), [{ label: t('link.signedInDevices'), url: `${this.portalOrigin}/profile` }]);
 	}
 
@@ -197,15 +228,17 @@ export class Session {
 			this.notifyAuthChange();
 			return;
 		}
-		this.data.environment = getEnvironment(id).id;
-		this.data.assetCache = {};
-		this.data.pages = {};
-		this.plugin.app.saveLocalStorage(LS_PENDING_LOGIN, null);
-		this.clearToken();
 		try {
-			await this.saveData();
+			await switchEnvironment(this.data, getEnvironment(id).id, {
+				invalidateSession: () => this.generation.invalidate(),
+				clearToken: () => this.clearToken(),
+				clearPendingLogin: () => this.plugin.app.saveLocalStorage(LS_PENDING_LOGIN, null),
+				save: () => this.saveData(),
+			});
 		} catch (error) {
-			this.reportError(error, 'save settings failed');
+			this.reportError(error, 'switch environment failed');
+			this.notifyAuthChange();
+			return;
 		}
 		this.notifyAuthChange();
 		showNotice(t('settings.environmentChanged'));

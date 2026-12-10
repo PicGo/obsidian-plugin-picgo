@@ -29,7 +29,7 @@ describe('describeError', () => {
 
 	it('maps other FORBIDDEN errors to the generic message', () => {
 		const described = describeError(http(403, 'FORBIDDEN', 'Nope'));
-		expect(described).toEqual({ key: 'error.generic', vars: { message: 'Nope' }, links: [] });
+		expect(described).toEqual({ key: 'error.generic', vars: { status: 403 }, links: [] });
 	});
 
 	it('maps network errors, 401 and the service-unavailable code', () => {
@@ -54,17 +54,17 @@ describe('describeError', () => {
 		expect(describeError(http(400, code))).toEqual({ key, links });
 	});
 
-	it('maps unknown codes to the generic message with the server message', () => {
+	it('maps unknown codes to the generic message with the status, never the server message', () => {
 		expect(describeError(http(500, 'WHATEVER', 'boom'))).toEqual({
 			key: 'error.generic',
-			vars: { message: 'boom' },
+			vars: { status: 500 },
 			links: [],
 		});
 	});
 
 	it('describes non-Hub errors generically', () => {
-		expect(describeError(new Error('oops'))).toEqual({ key: 'error.generic', vars: { message: 'oops' }, links: [] });
-		expect(describeError('plain')).toEqual({ key: 'error.generic', vars: { message: 'plain' }, links: [] });
+		expect(describeError(new Error('oops'))).toEqual({ key: 'error.unexpected', links: [] });
+		expect(describeError('plain')).toEqual({ key: 'error.unexpected', links: [] });
 	});
 
 	it('has English and Chinese text for every error key', () => {
