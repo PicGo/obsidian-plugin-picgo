@@ -1,0 +1,93 @@
+# PicGo for Obsidian
+
+[English](README.md) | 简体中文
+
+用 [PicGo Cloud](https://cloud.picgo.app) 把 Obsidian 笔记发布成网页。
+
+> 状态：早期开发中，尚未上架 Obsidian 社区插件目录。
+
+## 功能
+
+- 把当前笔记（嵌入、Callout、Wiki 链接）转换成 PicGo Cloud 能渲染的 Markdown。
+- 把笔记引用的图片、视频和音频以**私有**文件上传。
+- 先告诉你哪些文件会被公开，确认后再发布页面并复制链接。
+- 之后可以在同一篇笔记里更新或撤回页面。
+
+## 安装
+
+插件还没有上架社区目录，目前有两种安装方式：
+
+- **BRAT**：安装 [BRAT](https://github.com/TfTHacker/obsidian42-brat) 插件，选择 **Add beta plugin**，填入 `PicGo/obsidian-plugin-picgo`。仓库目前是私有的，需要有访问权限。
+- **手动安装**：从 GitHub Release 下载 `main.js` 和 `manifest.json`（需要仓库访问权限），复制到 `<Vault>/.obsidian/plugins/picgo/`，然后在 **设置 → 第三方插件** 中启用 **PicGo**。
+
+装好后打开插件设置，用 PicGo Cloud 账号登录。
+
+## 命令
+
+在命令面板中运行，作用于当前笔记：
+
+- **发布当前笔记**：转换、上传文件、发布并复制链接。
+- **复制页面链接**
+- **在浏览器打开页面**
+- **在 Portal 中编辑**：在 PicGo Cloud 编辑器中打开该页面。
+- **撤回发布**：让页面下线，笔记和其中的链接都会保留。
+
+文件菜单（在文件列表中右键笔记）和编辑器菜单里也有 **发布到 PicGo**。
+
+## 确认之前会发生什么
+
+为了让确认框准确显示哪些内容会被公开，发布流程在确认框出现**之前**会先做这些事：
+
+- 在笔记的 frontmatter 中写入 `picgo-page`（同时在 PicGo Cloud 上创建页面）；
+- 把笔记引用的、尚未上传过的文件以**私有**方式上传（上传结果按路径和内容哈希缓存）；
+- 把草稿保存到你的页面。
+
+取消确认框只会阻止内容变成公开。草稿和已上传的私有文件会留在你的账号里，不需要的话请在 PicGo Cloud Portal 中删除。
+
+## 限制
+
+- **页面功能目前仅对受邀账号开放。** 其他账号会看到「账号暂未开通页面功能」。
+- **文件大小。** 插件中单个文件最大 100 MiB（文件会整个读入内存，这在手机上尤其要注意）。你的套餐可能有更低的单文件上限，总存储空间也由套餐决定。
+- **不支持的语法会被转换，不会被悄悄丢掉。** 高亮、数学公式、图表、Dataview 查询、图片尺寸、嵌入的笔记、PDF 及其他不支持的嵌入、指向未发布笔记的链接，以及可折叠或嵌套的 Callout，会降级为纯文本、代码块或更简单的 Markdown。发布之前，确认框会显示每一类受影响的数量。
+
+## 披露
+
+- **需要账号。** 你需要一个 PicGo Cloud 账号。部分功能和更高的额度需要付费套餐。
+- **网络使用。** 在你登录或执行命令之前不会发送任何内容。之后插件只与 PicGo Cloud 通信：
+  - `cloud.picgo.app`：登录页面；
+  - `api.picgo.app`：API（登录、页面、上传请求）；
+  - API 为每个上传文件返回的存储地址（预签名 URL，文件直接发送到那里）。
+
+  开发者可以在插件设置中切换到 staging 环境，它使用 `dev-cloud.picgo.app` 登录、`dev-api.picgo.app` 作为 API。除非在测试，请保持 PicGo Cloud。
+- **发送的内容。** 转换后的笔记正文、标题，以及笔记引用的文件。页面草稿总会带上固定的 `picgo-client: obsidian` 标记（不会写进你的笔记）。登录时，你的设备名称（默认根据平台生成，可以修改）会随令牌交换请求（`POST /api/tokens/exchange`）发送给 PicGo Cloud，并显示在 PicGo Cloud Portal 的「已登录的设备」列表中。`%%注释%%`、HTML 注释、未被引用的文件，以及页面选项（`lang`、`template`、`font`、`outline`）以外的 frontmatter 属性，都不会被发送。
+- **写入 vault 的内容。** 首次发布一篇笔记时，会在确认框出现之前把 `picgo-page` 写入该笔记的 frontmatter，这样即使取消或发布失败，下次也会更新同一个页面；页面发布成功后再写入 `picgo-url`。插件不会改动其他任何文件或键。
+- **凭据。** 登录令牌保存在 Obsidian 的安全存储（secret storage）中，而不是插件的 `data.json`，因此 vault 同步工具不会把它带到其他设备。进行中的登录和设备名称只保存在本机（Obsidian 本地存储），同样不在 `data.json` 中。`data.json` 只包含所选环境、已上传文件的缓存（vault 路径和内容哈希 → 文件 ID）以及最近看到的页面版本。
+- **没有客户端遥测。** 插件不收集任何分析数据。PicGo Cloud 会在服务端记录请求指标，其中包括 `X-PicGo-Client` 请求头里的插件名称和版本。详见[隐私政策](https://picgo.app/privacy/)。
+
+## 开发
+
+需要 Node.js 22+ 和 pnpm。
+
+```bash
+pnpm install
+pnpm dev        # 监听并构建到 main.js
+pnpm build      # 类型检查 + 生产构建
+pnpm lint
+pnpm test
+```
+
+如果还想用真正的页面编译器检查转换结果，把 `PICGO_HUB_DIR` 指向一个已安装依赖的 PicGo Hub 仓库（否则该测试会被跳过）：
+
+```bash
+PICGO_HUB_DIR=$HOME/Project/picgo-hub pnpm test test/hub-contract.test.ts
+```
+
+手动测试构建时，把 `main.js` 和 `manifest.json` 复制到 `<Vault>/.obsidian/plugins/picgo/`。
+
+## 发布
+
+用 `pnpm version <x.y.z>` 升级版本（会同时更新 `manifest.json` 和 `versions.json`），推送不带 `v` 前缀的标签，Release 工作流会创建一个附带 `main.js` 和 `manifest.json` 的 GitHub Release 草稿。
+
+## 许可证
+
+[MIT](LICENSE)

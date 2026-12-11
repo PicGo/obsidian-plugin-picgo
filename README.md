@@ -1,5 +1,7 @@
 # PicGo for Obsidian
 
+English | [简体中文](README.zh-CN.md)
+
 Publish Obsidian notes as web pages with [PicGo Cloud](https://cloud.picgo.app).
 
 > Status: early development. Not available in the Obsidian community plugin directory yet.
