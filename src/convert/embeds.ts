@@ -1,5 +1,5 @@
 import type { AssetRegistry } from './assets';
-import type { StepContext, TextStep } from './cleanup';
+import { stripTitleComments, type StepContext, type TextStep } from './cleanup';
 import { bracketPairs, decodePath, isEscapedAt, normalizeLabel, parseInlineTarget, unescapePipes, type InlineTarget } from './inline-syntax';
 import { assetKind } from './media-types';
 import type { DegradationKind, LinkResolver, ResolvedFile } from './types';
@@ -93,13 +93,6 @@ function convertWikiEmbed(inner: string, ctx: EmbedContext, stash: (text: string
 	return describeFile(file, options.some((part) => SIZE.test(part.trim())), () => `[[${inner}]]`, ctx, stash);
 }
 
-function stripImageTitleComments(title: string, ctx: EmbedContext): string {
-	return title.replace(/%%[\s\S]*?(?:%%|$)|<!--[\s\S]*?(?:-->|$)/g, () => {
-		ctx.count('commentRemoved');
-		return '';
-	});
-}
-
 function convertImageEmbed(
 	match: EmbedMatch,
 	line: string,
@@ -113,7 +106,7 @@ function convertImageEmbed(
 		if (!match.titleRange) return { text: stash(line.slice(match.start, match.end)), media: false };
 		const [start, end] = match.titleRange;
 		const title = line.slice(start, end);
-		const stripComments = (restored: string) => stripImageTitleComments(restored, ctx);
+		const stripComments = (restored: string) => stripTitleComments(restored, (kind) => ctx.count(kind));
 		// Restore the whole title as one unit: a comment can cross the code spans stashed inside it.
 		const cleaned = ctx.stash && ctx.mapStashed ? ctx.mapStashed(ctx.stash(title), stripComments) : stripComments(title);
 		return { text: stash(line.slice(match.start, start) + cleaned + line.slice(end, match.end)), media: false };

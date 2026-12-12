@@ -125,6 +125,18 @@ describe('A3 images the Hub extracts are registered or degraded', () => {
 		}
 	});
 
+	it.each([
+		[' %%', ' "相机 `命令 %%SECRET%%`"'],
+		[' HTML', ' "相机 `命令 <!--SECRET-->`"'],
+		[' a continuation-line', '\n  \'相机 `命令 %%SECRET%%`\''],
+		[' a multiline', ' (相机 \\(命令\n  `命令 <!--SECRET-->`)'],
+	])('strips comments from%s title of a kept HTTPS reference image', (_form, title) => {
+		const r = run(`![照片][r]\n\n[r]: https://e.example/a.png${title}\n`);
+		expect(r.markdown).not.toContain('SECRET');
+		expect(r.markdown).toMatch(/!\[照片\]\[r\][\s\S]*\[r\]: https:\/\/e\.example\/a\.png/);
+		expect(r.markdown).toContain('`命令 `');
+	});
+
 	it('degrades a reference image whose target is missing', () => {
 		const r = run('![图][pic]\n\n[pic]: nowhere/gone.png\n');
 		expect(r.assets).toEqual([]);

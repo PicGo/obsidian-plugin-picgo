@@ -127,6 +127,23 @@ describe.skipIf(!hubDir)('Hub page compiler contract', () => {
 		}
 	});
 
+	it.each([
+		['an Obsidian comment', ' "相机 `命令 %%SECRET%%`"'],
+		['an HTML comment', ' "相机 `命令 <!--SECRET-->`"'],
+		['a continuation title comment', '\n  \'相机 `命令 %%SECRET%%`\''],
+		['a multiline title comment', ' (相机 \\(命令\n  `命令 <!--SECRET-->`)'],
+	])('renders the reference image without %s in the Hub document', (_form, title) => {
+		const { markdown } = convertNote({
+			text: `![照片][r]\n\n[r]: https://e.example/a.png${title}\n`,
+			fileBasename: 'reference-image', properties: {}, resolver, nonce,
+		});
+		const document = hub.compilePageMarkdown(markdown);
+		expect(document.nodes).toContainEqual(expect.objectContaining({
+			type: 'media', kind: 'image', src: 'https://e.example/a.png',
+		}));
+		expect(JSON.stringify(document)).not.toContain('SECRET');
+	});
+
 	it('reads only attachment placeholders and existing HTTPS URLs before substitution', () => {
 		const localImagePath = './contract-local.png';
 		// Bypass the converter so the Hub sees a real relative image target.

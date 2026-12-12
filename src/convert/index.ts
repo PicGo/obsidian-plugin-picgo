@@ -4,6 +4,7 @@ import {
 	convertInlineMath,
 	protectInlineCode,
 	removeBlockIds,
+	stripTitleComments,
 	unwrapHighlights,
 	type StepContext,
 	type TextStep,
@@ -67,19 +68,77 @@ function convertTextSegment(
 
 const REFERENCE_DEFINITION = /^ {0,3}\[((?:\\.|[^\]\\\n])+)\]:[ \t]*(<[^<>\n]*>|\S+)/;
 
-/** `[label]: target` lines of the note, outside code; the first definition of a label wins. */
-function collectReferences(segments: Segment[]): Map<string, string> {
+type TextSegment = Extract<Segment, { type: 'text' }>;
+
+function cleanReferenceTitle(
+	segment: TextSegment, index: number, offset: number, count: StepContext['count'],
+): { lines: string[]; end: number } | null {
+	const line = segment.lines[index] ?? '';
+	const tail = line.slice(offset);
+	if (tail !== '' && !/^[ \t]/.test(tail)) return null;
+	const continuation = /^[ \t]*$/.test(tail);
+	const start = continuation ? index + 1 : index;
+	const openingLine = continuation ? (segment.lines[start] ?? '') : line;
+	const candidate = continuation ? openingLine : tail;
+	const title = /^[ \t]*(["'(])/.exec(candidate);
+	if (!title) return null;
+	const open = (continuation ? 0 : offset) + title[0].length;
+	const close = title[1] === '(' ? ')' : title[1];
+	const parts: string[] = [];
+	for (let end = start; end < segment.lines.length; end++) {
+		const current = segment.lines[end] ?? '';
+		if (segment.protectedLines?.has(end) || /^[ \t]*$/.test(current)) return null;
+		const from = end === start ? open : 0;
+		for (let column = from; column < current.length; column++) {
+			const char = current[column];
+			if (char === '\\') column++;
+			else if (close === ')' && char === '(') return null;
+			else if (char === close) {
+				if (!/^[ \t]*$/.test(current.slice(column + 1))) return null;
+				parts.push(current.slice(from, column));
+				const original = parts.join('\n');
+				const cleaned = stripTitleComments(original, count);
+				if (cleaned === original) return null;
+				const lines = (openingLine.slice(0, open) + cleaned + current.slice(column)).split('\n');
+				if (continuation) lines.unshift(line);
+				return { lines, end };
+			}
+		}
+		parts.push(current.slice(from));
+	}
+	return null;
+}
+
+/** Collects `[label]: target` lines outside code and cleans HTTPS titles before inline code is stashed. */
+function collectReferences(segments: Segment[], count: StepContext['count']): Map<string, string> {
 	const references = new Map<string, string>();
 	for (const segment of segments) {
 		if (segment.type !== 'text') continue;
-		segment.lines.forEach((line, index) => {
-			if (segment.protectedLines?.has(index)) return;
-			const match = REFERENCE_DEFINITION.exec(line);
+		const lines: string[] = [];
+		const protectedLines = new Map<number, number>();
+		for (let index = 0; index < segment.lines.length; index++) {
+			const line = segment.lines[index] ?? '';
+			const prefix = segment.protectedLines?.get(index);
+			if (prefix !== undefined) protectedLines.set(lines.length, prefix);
+			const match = prefix === undefined ? REFERENCE_DEFINITION.exec(line) : null;
 			const label = match?.[1];
-			if (label === undefined || label.startsWith('^')) return;
-			const key = normalizeLabel(label);
-			if (!references.has(key)) references.set(key, match?.[2] ?? '');
-		});
+			if (match && label !== undefined && !label.startsWith('^')) {
+				const key = normalizeLabel(label);
+				const target = match[2] ?? '';
+				if (!references.has(key)) references.set(key, target);
+				if (/^<?https:\/\//i.test(target)) {
+					const cleaned = cleanReferenceTitle(segment, index, match[0].length, count);
+					if (cleaned) {
+						for (const cleanedLine of cleaned.lines) lines.push(cleanedLine);
+						index = cleaned.end;
+						continue;
+					}
+				}
+			}
+			lines.push(line);
+		}
+		segment.lines = lines;
+		segment.protectedLines = protectedLines;
 	}
 	return references;
 }
@@ -93,7 +152,7 @@ export function convertNote(input: ConvertInput): ConvertResult {
 	const assets = new AssetRegistry(input.nonce);
 	const text = input.text.replace(/\r\n?/g, '\n');
 	const segments = splitSegments(stripFrontmatter(text), () => count('commentRemoved'));
-	const base = { count, resolver: input.resolver, assets, references: collectReferences(segments) };
+	const base = { count, resolver: input.resolver, assets, references: collectReferences(segments, count) };
 	const lines: string[] = [];
 	for (const segment of segments) {
 		if (segment.type === 'fence') {

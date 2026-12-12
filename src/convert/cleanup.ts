@@ -20,6 +20,13 @@ export interface StepContext {
 /** One transformation of a text segment (a run of lines between fenced code blocks). */
 export type TextStep = (text: string, ctx: StepContext) => string;
 
+export function stripTitleComments(title: string, count: StepContext['count']): string {
+	return title.replace(/%%[\s\S]*?(?:%%|$)|<!--[\s\S]*?(?:-->|$)/g, () => {
+		count('commentRemoved');
+		return '';
+	});
+}
+
 const PLACEHOLDER_MARKERS_FIRST = 0xe000;
 const PLACEHOLDER_MARKERS_LAST = 0xf8ff;
 
