@@ -12,7 +12,7 @@ const resolver: LinkResolver = {
 const FM = '---\npicgo-client: obsidian\n---\n';
 
 function md(text: string, properties: Record<string, unknown> = {}) {
-	return convertNote({ text, fileBasename: 'note', properties, resolver });
+	return convertNote({ text, fileBasename: 'note', properties, resolver, nonce: '0123456789abcdef' });
 }
 
 function body(text: string): string {
@@ -28,6 +28,7 @@ describe('convertNote frontmatter and comments', () => {
 			fileBasename: 'note',
 			properties: { title: 'Hello', secret: 'x', lang: 'zh-CN', outline: false },
 			resolver,
+			nonce: '0123456789abcdef',
 		});
 		expect(r.title).toBe('Hello');
 		expect(r.markdown).toBe('---\nlang: "zh-CN"\noutline: false\npicgo-client: obsidian\n---\nA  B\n');

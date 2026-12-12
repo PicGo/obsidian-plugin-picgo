@@ -11,7 +11,7 @@ const resolver: LinkResolver = {
 };
 
 function run(text: string): ConvertResult {
-	return convertNote({ text, fileBasename: 'note', properties: {}, resolver });
+	return convertNote({ text, fileBasename: 'note', properties: {}, resolver, nonce: '0123456789abcdef' });
 }
 
 function conv(text: string): string {

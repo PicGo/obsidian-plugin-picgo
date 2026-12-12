@@ -90,7 +90,7 @@ export function convertNote(input: ConvertInput): ConvertResult {
 		degradations[kind] = (degradations[kind] ?? 0) + 1;
 	};
 
-	const assets = new AssetRegistry();
+	const assets = new AssetRegistry(input.nonce);
 	const text = input.text.replace(/\r\n?/g, '\n');
 	const segments = splitSegments(stripFrontmatter(text), () => count('commentRemoved'));
 	const base = { count, resolver: input.resolver, assets, references: collectReferences(segments) };

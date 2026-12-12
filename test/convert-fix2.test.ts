@@ -6,7 +6,7 @@ import type { ConvertResult, LinkResolver } from '../src/convert/types';
 const resolver: LinkResolver = { file: () => null, note: () => null };
 
 function run(text: string): ConvertResult {
-	return convertNote({ text, fileBasename: 'note', properties: {}, resolver });
+	return convertNote({ text, fileBasename: 'note', properties: {}, resolver, nonce: '0123456789abcdef' });
 }
 
 const FM = '---\npicgo-client: obsidian\n---\n';

@@ -87,7 +87,6 @@ export const en = {
 	'degradation.unsupportedEmbed': 'Unsupported embeds shown as file names: {{n}}',
 	'degradation.missingEmbed': 'Missing files left out: {{n}}',
 	'degradation.noteEmbed': 'Embedded notes shown as links or text: {{n}}',
-	'degradation.externalImage': 'External images kept as links: {{n}}',
 	'degradation.unpublishedLink': 'Links to unpublished notes shown as text: {{n}}',
 	'degradation.otherProtocolLink': 'Links to files or other apps shown as text: {{n}}',
 	'degradation.calloutFoldable': 'Foldable callouts converted: {{n}}',

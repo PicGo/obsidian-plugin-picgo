@@ -12,7 +12,6 @@ const DEGRADATION_KEYS: Record<DegradationKind, MessageKey> = {
 	unsupportedEmbed: 'degradation.unsupportedEmbed',
 	missingEmbed: 'degradation.missingEmbed',
 	noteEmbed: 'degradation.noteEmbed',
-	externalImage: 'degradation.externalImage',
 	unpublishedLink: 'degradation.unpublishedLink',
 	otherProtocolLink: 'degradation.otherProtocolLink',
 	calloutFoldable: 'degradation.calloutFoldable',

@@ -1,4 +1,4 @@
-import { markdownHref, type AssetRegistry } from './assets';
+import type { AssetRegistry } from './assets';
 import type { StepContext, TextStep } from './cleanup';
 import { bracketPairs, decodePath, isEscapedAt, normalizeLabel, parseInlineTarget, unescapePipes } from './inline-syntax';
 import { assetKind } from './media-types';
@@ -24,7 +24,8 @@ export interface EmbedLine {
 
 const WIKI_EMBED = /!\[\[([^[\]\n]+)\]\]/y;
 const SIZE = /^\d+(?:x\d+)?$/;
-const EXTERNAL_URL = /^https?:\/\//i;
+const HTTPS_URL = /^https:\/\//i;
+const HTTP_URL = /^http:\/\//i;
 const OTHER_TARGET = /^(?:[a-z][a-z0-9+.-]*:|\/)/i;
 
 interface Outcome {
@@ -63,7 +64,7 @@ function describeFile(
 ): Outcome {
 	const kind = assetKind(file.extension);
 	if (kind) {
-		const href = markdownHref(ctx.assets.add(file, kind).path);
+		const href = ctx.assets.add(file, kind).placeholder;
 		const name = escapeBrackets(file.name);
 		if (kind === 'image') {
 			if (size) ctx.count('imageSize');
@@ -91,11 +92,18 @@ function convertWikiEmbed(inner: string, ctx: EmbedContext, stash: (text: string
 	return describeFile(file, options.some((part) => SIZE.test(part.trim())), () => `[[${inner}]]`, ctx, stash);
 }
 
-function convertImageEmbed(alt: string, rawTarget: string, ctx: EmbedContext, stash: (text: string) => string): Outcome {
+function convertImageEmbed(
+	alt: string,
+	rawTarget: string,
+	original: string,
+	ctx: EmbedContext,
+	stash: (text: string) => string,
+): Outcome {
 	const target = rawTarget.startsWith('<') ? rawTarget.slice(1, -1).trim() : rawTarget;
+	if (HTTPS_URL.test(target)) return { text: stash(original), media: false };
+
 	const altParts = alt.split('|');
-	if (EXTERNAL_URL.test(target)) {
-		ctx.count('externalImage');
+	if (HTTP_URL.test(target)) {
 		const text = altParts.filter((part) => !SIZE.test(part.trim())).join('|').trim() || target;
 		const href = inlineForm(target);
 		return { text: stash(href === null ? text : `[${text}](${href})`), media: false };
@@ -181,13 +189,13 @@ function findEmbeds(line: string, references: ReadonlyMap<string, string>): Embe
 	return matches;
 }
 
-function convertMatch(match: EmbedMatch, ctx: EmbedContext, stash: (text: string) => string): Outcome {
+function convertMatch(match: EmbedMatch, line: string, ctx: EmbedContext, stash: (text: string) => string): Outcome {
 	if (match.wiki !== undefined) return convertWikiEmbed(match.wiki, ctx, stash);
-	return convertImageEmbed(match.alt ?? '', match.target ?? '', ctx, stash);
+	return convertImageEmbed(match.alt ?? '', match.target ?? '', line.slice(match.start, match.end), ctx, stash);
 }
 
 /**
- * Converts the embeds of one line: images become `![name](assets/…)`, audio and video become links
+ * Converts the embeds of one line: local images become images with pending URLs, audio and video become links
  * that must stand alone in a paragraph, everything else degrades to text.
  */
 export function convertEmbeds(line: string, ctx: EmbedContext): EmbedLine {
@@ -200,7 +208,7 @@ export function convertEmbeds(line: string, ctx: EmbedContext): EmbedLine {
 	let last = 0;
 	const trailing: string[] = [];
 	for (const match of matches) {
-		const outcome = convertMatch(match, ctx, stash);
+		const outcome = convertMatch(match, line, ctx, stash);
 		if (outcome.media && standalone) return { line: outcome.text, trailing: [], standalone: true };
 		out += line.slice(last, match.start);
 		last = match.end;

@@ -1,13 +1,12 @@
 export type DegradationKind =
 	| 'commentRemoved' | 'highlight' | 'math' | 'diagram' | 'dataview'
-	| 'imageSize' | 'mediaSplit' | 'unsupportedEmbed' | 'missingEmbed' | 'noteEmbed' | 'externalImage'
+	| 'imageSize' | 'mediaSplit' | 'unsupportedEmbed' | 'missingEmbed' | 'noteEmbed'
 	| 'unpublishedLink' | 'otherProtocolLink' | 'calloutFoldable' | 'calloutNested';
 
 export type AssetKind = 'image' | 'video' | 'audio';
 
-/** `path` is the decoded synthetic path used inside the page Markdown. */
 export interface AssetRef {
-	path: string;
+	placeholder: string;
 	vaultPath: string;
 	fileName: string;
 	kind: AssetKind;
@@ -37,6 +36,8 @@ export interface ConvertInput {
 	fileBasename: string;
 	properties: Record<string, unknown>;
 	resolver: LinkResolver;
+	/** A fresh 16-digit lowercase hexadecimal token for this conversion. */
+	nonce: string;
 }
 
 export interface ConvertResult {

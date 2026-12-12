@@ -32,7 +32,7 @@ function makeResolver(calls: string[] = []): LinkResolver {
 }
 
 function run(text: string, calls: string[] = []): ConvertResult {
-	return convertNote({ text, fileBasename: 'note', properties: {}, resolver: makeResolver(calls) });
+	return convertNote({ text, fileBasename: 'note', properties: {}, resolver: makeResolver(calls), nonce: '0123456789abcdef' });
 }
 
 function conv(text: string): string {
@@ -68,6 +68,7 @@ describe('convertNote links', () => {
 			fileBasename: 'note',
 			properties: {},
 			resolver: makeResolver(),
+			nonce: '0123456789abcdef',
 		});
 		expect(r.degradations).toMatchObject({ unpublishedLink: 1, otherProtocolLink: 2 });
 		expect(conv('[x](Draft.md) [m](mailto:a@b.c) [o](obsidian://open?x)')).toContain('x m o');
@@ -161,7 +162,7 @@ describe('convertNote links', () => {
 			file: () => null,
 			note: () => ({ vaultPath: 'X.md', publishedUrl: 'javascript:alert(1)' }),
 		};
-		const r = convertNote({ text: '[[X]] [y](X.md)\n', fileBasename: 'n', properties: {}, resolver });
+		const r = convertNote({ text: '[[X]] [y](X.md)\n', fileBasename: 'n', properties: {}, resolver, nonce: '0123456789abcdef' });
 		expect(r.markdown).toContain('X y\n');
 		expect(count(r, 'unpublishedLink')).toBe(2);
 	});

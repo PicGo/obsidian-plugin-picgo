@@ -61,7 +61,7 @@ export class VaultNoteAccess implements NoteAccess {
 		this.path = file.path;
 	}
 
-	async read(): Promise<ConvertInput> {
+	async read(): Promise<Omit<ConvertInput, 'nonce'>> {
 		return {
 			text: await this.app.vault.read(this.file),
 			fileBasename: this.file.basename,

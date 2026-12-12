@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { convertNote } from '../src/convert';
-import { AssetRegistry, markdownHref, syntheticPath } from '../src/convert/assets';
+import { AssetRegistry } from '../src/convert/assets';
 import { convertEmbeds } from '../src/convert/embeds';
 import { assetKind, contentTypeFor } from '../src/convert/media-types';
 import type { ConvertResult, DegradationKind, LinkResolver, ResolvedFile } from '../src/convert/types';
+
+const NONCE = '0123456789abcdef';
+const PENDING = `https://picgo-pending.invalid/${NONCE}`;
 
 function resolved(vaultPath: string): ResolvedFile {
 	const name = vaultPath.slice(vaultPath.lastIndexOf('/') + 1);
@@ -34,48 +37,42 @@ const resolver: LinkResolver = {
 };
 
 function run(text: string): ConvertResult {
-	return convertNote({ text, fileBasename: 'note', properties: {}, resolver });
+	return convertNote({ text, fileBasename: 'note', properties: {}, resolver, nonce: NONCE });
 }
 
 function count(r: ConvertResult, kind: DegradationKind): number {
 	return r.degradations[kind] ?? 0;
 }
 
-/** Every `](assets/…)` href in the Markdown, decoded segment by segment like the Hub does. */
-function decodedHrefs(markdown: string): string[] {
-	return [...markdown.matchAll(/\]\((assets\/[^)\s]*)\)/g)].map((m) =>
-		(m[1] ?? '')
-			.split('/')
-			.map((segment) => decodeURIComponent(segment))
-			.join('/'),
-	);
+function pendingHrefs(markdown: string): string[] {
+	return [...markdown.matchAll(/\]\((https:\/\/picgo-pending\.invalid\/0123456789abcdef\/[0-9]+)\)/g)].map((m) => m[1] ?? '');
 }
 
 function expectHrefsMatchAssets(r: ConvertResult) {
-	expect(new Set(decodedHrefs(r.markdown))).toEqual(new Set(r.assets.map((a) => a.path)));
+	expect(new Set(pendingHrefs(r.markdown))).toEqual(new Set(r.assets.map((a) => a.placeholder)));
 }
 
 describe('convertNote embeds', () => {
 	it('registers one asset for repeated images and counts image sizes', () => {
 		const r = run('![[a.png|300]]\n\n![[a.png]]\n');
 		expect(r.assets).toHaveLength(1);
-		expect(r.markdown).toMatch(/!\[a\.png\]\(assets\/[0-9a-f]{8}-a\.png\)/);
+		expect(r.markdown).toContain(`![a.png](${PENDING}/0)`);
 		expect(count(r, 'imageSize')).toBe(1);
 		expect(r.assets[0]).toMatchObject({ vaultPath: 'attachments/a.png', fileName: 'a.png', kind: 'image' });
 		expectHrefsMatchAssets(r);
 	});
 
-	it('gives same-named files in different folders different paths', () => {
+	it('gives same-named files in different folders different placeholders', () => {
 		const r = run('![[dir1/x.png]] ![[dir2/x.png]]\n');
 		expect(r.assets).toHaveLength(2);
-		expect(r.assets[0]?.path).not.toBe(r.assets[1]?.path);
+		expect(r.assets[0]?.placeholder).not.toBe(r.assets[1]?.placeholder);
 		expect(r.assets.map((a) => a.fileName)).toEqual(['x.png', 'x.png']);
 		expectHrefsMatchAssets(r);
 	});
 
 	it('keeps size and alias parts out of the output', () => {
 		const r = run('![[a.png|alt text|300x200]] ![[a.png|just alias]]\n');
-		expect(r.markdown).toMatch(/!\[a\.png\]\(assets\/[0-9a-f]{8}-a\.png\) !\[a\.png\]\(assets\/[0-9a-f]{8}-a\.png\)\n$/);
+		expect(r.markdown.endsWith(`![a.png](${PENDING}/0) ![a.png](${PENDING}/0)\n`)).toBe(true);
 		expect(count(r, 'imageSize')).toBe(1);
 	});
 
@@ -86,28 +83,27 @@ describe('convertNote embeds', () => {
 		expect(r.assets).toEqual([]);
 	});
 
-	it('makes a safe synthetic path and encodes the href per segment', () => {
+	it('keeps the original name of a file with special characters', () => {
 		const r = run('![[My #1: photo?.png]]\n');
 		const asset = r.assets[0];
-		expect(asset?.path).toMatch(/^assets\/[0-9a-f]{8}-My -1- photo-\.png$/);
+		expect(asset?.placeholder).toBe(`${PENDING}/0`);
 		expect(asset?.fileName).toBe('My #1: photo?.png');
-		const hash = asset?.path.slice('assets/'.length, 'assets/'.length + 8);
-		expect(r.markdown).toContain(`](assets/${encodeURIComponent(`${hash}-My -1- photo-.png`)})`);
+		expect(r.markdown).toContain(`![My #1: photo?.png](${PENDING}/0)`);
 		expectHrefsMatchAssets(r);
 	});
 
-	it('writes hrefs whose decoded segments equal the asset path for awkward names', () => {
+	it('writes pending URLs for files with awkward names', () => {
 		const r = run('![x](a[1].png) ![[photo (1).png]] ![[my file.png]]\n');
 		expect(r.assets).toHaveLength(3);
 		expect(r.markdown).toContain('![a\\[1\\].png](');
-		expect(r.markdown).toContain('](assets/7a340d48-photo%20%281%29.png)');
-		for (const m of r.markdown.matchAll(/\]\((assets\/[^)]*)\)/g)) expect(m[1]).not.toMatch(/[ ()[\]]/);
+		expect(r.markdown).toContain(`![photo (1).png](${PENDING}/1)`);
+		expect(pendingHrefs(r.markdown)).toEqual([`${PENDING}/0`, `${PENDING}/1`, `${PENDING}/2`]);
 		expectHrefsMatchAssets(r);
 	});
 
 	it('splits inline video out of its paragraph', () => {
 		const v = run('see ![[v.mp4]] here\n');
-		expect(v.markdown).toMatch(/\nsee {2}here\n\n\[v\.mp4\]\(assets\/[0-9a-f]{8}-v\.mp4\)\n$/);
+		expect(v.markdown.endsWith(`\nsee  here\n\n[v.mp4](${PENDING}/0)\n`)).toBe(true);
 		expect(v.assets[0]).toMatchObject({ kind: 'video', fileName: 'v.mp4' });
 		expect(count(v, 'mediaSplit')).toBe(1);
 		expectHrefsMatchAssets(v);
@@ -115,19 +111,17 @@ describe('convertNote embeds', () => {
 
 	it('puts split media after the whole paragraph, before the next one', () => {
 		const r = run('one ![[v.mp4]]\ntwo ![[song.mp3]]\n\nnext\n');
-		expect(r.markdown).toMatch(
-			/\none \ntwo \n\n\[v\.mp4\]\(assets\/[0-9a-f]{8}-v\.mp4\)\n\n\[song\.mp3\]\(assets\/[0-9a-f]{8}-song\.mp3\)\n\nnext\n$/,
-		);
+		expect(r.markdown.endsWith(`\none \ntwo \n\n[v.mp4](${PENDING}/0)\n\n[song.mp3](${PENDING}/1)\n\nnext\n`)).toBe(true);
 		expect(count(r, 'mediaSplit')).toBe(2);
 		expect(r.assets.map((a) => a.kind)).toEqual(['video', 'audio']);
 	});
 
 	it('replaces a line holding only media in place with blank lines around it', () => {
 		const r = run('before\n![[v.mp4]]\nafter\n');
-		expect(r.markdown).toMatch(/\nbefore\n\n\[v\.mp4\]\(assets\/[0-9a-f]{8}-v\.mp4\)\n\nafter\n$/);
+		expect(r.markdown.endsWith(`\nbefore\n\n[v.mp4](${PENDING}/0)\n\nafter\n`)).toBe(true);
 		expect(count(r, 'mediaSplit')).toBe(0);
 		const spaced = run('  ![[song.mp3]]  \n');
-		expect(spaced.markdown).toMatch(/\n\[song\.mp3\]\(assets\/[0-9a-f]{8}-song\.mp3\)\n$/);
+		expect(spaced.markdown.endsWith(`\n[song.mp3](${PENDING}/0)\n`)).toBe(true);
 		expect(spaced.assets[0]?.kind).toBe('audio');
 	});
 
@@ -151,14 +145,14 @@ describe('convertNote embeds', () => {
 		expect(note.assets).toEqual([]);
 	});
 
-	it('turns external images into links', () => {
-		const r = run('![x](https://e.com/a.png)\n');
-		expect(r.markdown).toContain('[x](https://e.com/a.png)');
-		expect(r.markdown).not.toContain('![x]');
-		expect(count(r, 'externalImage')).toBe(1);
+	it('preserves external HTTPS images verbatim and converts HTTP images to links', () => {
+		const httpsImage = '![x]( <https://e.com/a(1).png> "Title" )';
+		const r = run(`${httpsImage}\n`);
+		expect(r.markdown).toContain(`\n${httpsImage}\n`);
+		expect(r.degradations).not.toHaveProperty('externalImage');
 		expect(r.assets).toEqual([]);
 		expect(run('![x|200](http://e.com/a.png)\n').markdown).toContain('\n[x](http://e.com/a.png)\n');
-		expect(run('![](https://e.com/a.png)\n').markdown).toContain('[https://e.com/a.png](https://e.com/a.png)');
+		expect(run('![](https://e.com/a.png)\n').markdown).toContain('![](https://e.com/a.png)');
 	});
 
 	it('treats other protocols and root-relative targets as missing', () => {
@@ -171,7 +165,7 @@ describe('convertNote embeds', () => {
 	it('resolves markdown images with a decoded path and angle brackets', () => {
 		const r = run('![alt](my%20file.png) ![alt](<my file.png>) ![alt|120](a.png)\n');
 		expect(r.assets.map((a) => a.vaultPath)).toEqual(['my file.png', 'attachments/a.png']);
-		expect(r.markdown.match(/!\[[^\]]*\]\(assets\//g)).toHaveLength(3);
+		expect(r.markdown).toContain(`![my file.png](${PENDING}/0) ![my file.png](${PENDING}/0) ![a.png](${PENDING}/1)`);
 		expect(count(r, 'imageSize')).toBe(1);
 		expectHrefsMatchAssets(r);
 		expect(run('![x](100%.png)\n').markdown).toContain('100%.png');
@@ -210,86 +204,26 @@ describe('convertNote embeds', () => {
 
 describe('convertEmbeds', () => {
 	it('returns the converted line and the media to place after the paragraph', () => {
-		const assets = new AssetRegistry();
+		const assets = new AssetRegistry(NONCE);
 		const counts: DegradationKind[] = [];
 		const out = convertEmbeds('x ![[v.mp4]] y', { resolver, assets, count: (kind) => counts.push(kind) });
 		expect(out.line).toBe('x  y');
-		expect(out.trailing).toEqual([expect.stringMatching(/^\[v\.mp4\]\(assets\/[0-9a-f]{8}-v\.mp4\)$/)]);
+		expect(out.trailing).toEqual([`[v.mp4](${PENDING}/0)`]);
 		expect(counts).toEqual(['mediaSplit']);
 		expect(assets.list()).toHaveLength(1);
 	});
 });
 
-describe('assets', () => {
-	it('hashes the UTF-8 bytes of the vault path with FNV-1a 32', () => {
-		expect(syntheticPath('', 'x.png')).toBe('assets/811c9dc5-x.png');
-		expect(syntheticPath('a', 'x.png')).toBe('assets/e40c292c-x.png');
-		expect(syntheticPath('foobar', 'x.png')).toBe('assets/bf9cf968-x.png');
-		expect(syntheticPath('\u00e9', 'x.png')).toBe('assets/1e9de8c1-x.png');
-		expect(syntheticPath('\u{1f600}', 'x.png')).toBe('assets/33a29608-x.png');
-	});
-
-	it('zero-pads the hash to 8 digits', () => {
-		for (let i = 0; i < 2000; i++) {
-			expect(syntheticPath(`p${i}`, 'x.png')).toMatch(/^assets\/[0-9a-f]{8}-x\.png$/);
-		}
-	});
-
-	it('sanitises the file name', () => {
-		const name = (fileName: string) => syntheticPath('v', fileName).slice('assets/XXXXXXXX-'.length);
-		expect(name('a\\b/c:d?e#f%g.png')).toBe('a-b-c-d-e-f-g.png');
-		expect(name('tab\there\u0000\u007f.png')).toBe('tab-here--.png');
-		expect(name('..hidden.png')).toBe('hidden.png');
-		expect(name('...')).toBe('file');
-		expect(name('')).toBe('file');
-		expect(name('sp ace [1] (2).png')).toBe('sp ace [1] (2).png');
-		expect(name('lone\ud800.png')).toBe('lone-.png');
-		expect(name('\u4e2d\u6587.png')).toBe('\u4e2d\u6587.png');
-	});
-
-	it('encodes every segment of the href and decodes back to the path', () => {
-		expect(markdownHref('assets/ab12cd34-a b.png')).toBe('assets/ab12cd34-a%20b.png');
-		for (const fileName of ['a (1).png', "it's!*.png", '\u4e2d\u6587 [x].png', 'a%b.png']) {
-			const path = syntheticPath('v', fileName);
-			const href = markdownHref(path);
-			expect(href).not.toMatch(/[ ()[\]!'*]/);
-			expect(href.split('/').map((s) => decodeURIComponent(s)).join('/')).toBe(path);
-		}
-	});
-
-	// Found offline: these three vault paths all have the FNV-1a hash ead4302d.
-	const COLLIDING = ['c6261303', 'c10283001', 'c11755088'] as const;
-
-	it('registers a vault path once and numbers colliding paths', () => {
-		const file = (vaultPath: string): ResolvedFile => ({ vaultPath, name: 'x.png', extension: 'png' });
-		expect(COLLIDING.map((p) => syntheticPath(p, 'x.png'))).toEqual(Array<string>(3).fill('assets/ead4302d-x.png'));
-
-		const registry = new AssetRegistry();
-		const a = registry.add(file(COLLIDING[0]), 'image');
-		const b = registry.add(file(COLLIDING[1]), 'image');
-		const c = registry.add(file(COLLIDING[2]), 'image');
-		expect(registry.add(file(COLLIDING[0]), 'image')).toBe(a);
-		expect([a.path, b.path, c.path]).toEqual([
-			'assets/ead4302d-x.png',
-			'assets/ead4302d-x-2.png',
-			'assets/ead4302d-x-3.png',
-		]);
+describe('AssetRegistry', () => {
+	it('registers each vault path once in first-use order', () => {
+		const registry = new AssetRegistry(NONCE);
+		const first = resolved('dir1/x.png');
+		const a = registry.add(first, 'image');
+		const b = registry.add(resolved('dir2/x.png'), 'image');
+		const c = registry.add(resolved('dir3/x.png'), 'image');
+		expect(registry.add(first, 'image')).toBe(a);
+		expect([a.placeholder, b.placeholder, c.placeholder]).toEqual([`${PENDING}/0`, `${PENDING}/1`, `${PENDING}/2`]);
 		expect(registry.list()).toEqual([a, b, c]);
-	});
-
-	it('numbers collisions at the end of names without an extension', () => {
-		const registry = new AssetRegistry();
-		const a = registry.add({ vaultPath: COLLIDING[0], name: 'noext', extension: '' }, 'image');
-		const b = registry.add({ vaultPath: COLLIDING[1], name: 'noext', extension: '' }, 'image');
-		expect(a.path).toBe('assets/ead4302d-noext');
-		expect(b.path).toBe('assets/ead4302d-noext-2');
-	});
-
-	it('numbers collisions of names whose only dot is a leading one', () => {
-		const registry = new AssetRegistry();
-		registry.add({ vaultPath: COLLIDING[0], name: '.hidden', extension: '' }, 'image');
-		const b = registry.add({ vaultPath: COLLIDING[1], name: '.hidden', extension: '' }, 'image');
-		expect(b.path).toBe('assets/ead4302d-hidden-2');
 	});
 });
 

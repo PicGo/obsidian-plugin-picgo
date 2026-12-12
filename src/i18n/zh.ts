@@ -86,7 +86,6 @@ export const zh = {
 	'degradation.unsupportedEmbed': '以文件名显示的不支持的嵌入：{{n}}',
 	'degradation.missingEmbed': '找不到而省略的文件：{{n}}',
 	'degradation.noteEmbed': '以链接或文字显示的嵌入笔记：{{n}}',
-	'degradation.externalImage': '保留为链接的外部图片：{{n}}',
 	'degradation.unpublishedLink': '以文字显示的未发布笔记链接：{{n}}',
 	'degradation.otherProtocolLink': '以文字显示的文件或其他应用链接：{{n}}',
 	'degradation.calloutFoldable': '已转换的可折叠标注：{{n}}',

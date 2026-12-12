@@ -83,6 +83,7 @@ function convertKitchenSink(): ConvertResult {
 			outline: false,
 		},
 		resolver,
+		nonce: '0123456789abcdef',
 	});
 }
 
@@ -106,8 +107,8 @@ describe.skipIf(!hubAvailable)('Hub page compiler contract', () => {
 
 	it('references exactly the assets the converter reports, with the same kinds', () => {
 		const { references } = hub.readPageSourceAssets(result.markdown);
-		expect(pairs(references)).toEqual(pairs(result.assets));
-		expect(new Set(result.assets.map((asset) => asset.path)).size).toBe(result.assets.length);
+		expect(pairs(references)).toEqual(pairs(result.assets.map(({ kind, placeholder }) => ({ kind, path: placeholder }))));
+		expect(new Set(result.assets.map((asset) => asset.placeholder)).size).toBe(result.assets.length);
 		expect(result.assets.length).toBeGreaterThan(10);
 		expect(new Set(result.assets.map((asset) => asset.kind))).toEqual(new Set(['image', 'video', 'audio']));
 	});

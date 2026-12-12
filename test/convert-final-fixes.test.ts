@@ -31,7 +31,7 @@ const resolver: LinkResolver = {
 };
 
 function run(text: string): ConvertResult {
-	return convertNote({ text, fileBasename: 'note', properties: {}, resolver });
+	return convertNote({ text, fileBasename: 'note', properties: {}, resolver, nonce: '0123456789abcdef' });
 }
 
 const FM = '---\npicgo-client: obsidian\n---\n';
@@ -121,7 +121,7 @@ describe('A3 images the Hub extracts are registered or degraded', () => {
 		for (const text of ['![图][pic]\n\n[pic]: x.png\n', '![pic][]\n\n[pic]: x.png\n', '![pic]\n\n[PIC]: x.png\n']) {
 			const r = run(text);
 			expect(r.assets.map((a) => a.fileName)).toEqual(['x.png']);
-			expect(r.markdown).toMatch(/!\[[^\]]*\]\(assets\/[0-9a-f]{8}-x\.png\)/);
+			expect(r.markdown).toContain('![x.png](https://picgo-pending.invalid/0123456789abcdef/0)');
 		}
 	});
 
@@ -144,7 +144,7 @@ describe('A4 escaped pipe in table embeds', () => {
 		expect(r.assets.map((a) => a.fileName)).toEqual(['a.png']);
 		expect(r.degradations.imageSize).toBe(1);
 		expect(r.degradations.missingEmbed).toBeUndefined();
-		expect(r.markdown).toMatch(/\| !\[a\.png\]\(assets\/[0-9a-f]{8}-a\.png\) \| t \|/);
+		expect(r.markdown).toContain('| ![a.png](https://picgo-pending.invalid/0123456789abcdef/0) | t |');
 	});
 });
 

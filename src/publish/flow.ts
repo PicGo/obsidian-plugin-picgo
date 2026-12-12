@@ -41,7 +41,7 @@ export interface PublishUi {
 
 export interface NoteAccess {
 	path: string;
-	read(): Promise<ConvertInput>;
+	read(): Promise<Omit<ConvertInput, 'nonce'>>;
 	binding(): { pageId: string | null; url: string | null };
 	setPageId(id: string): Promise<void>;
 	setUrl(url: string | null): Promise<void>;
@@ -196,7 +196,7 @@ function attemptSave(run: Run): Promise<PageDetail> {
 		markdown: run.converted.markdown,
 		title: run.converted.title,
 		draftVersion: run.draftVersion,
-		assets: run.prepared.map((p) => ({ path: p.asset.path, publicId: p.publicId })),
+		assets: run.prepared.map((p) => ({ path: p.asset.placeholder, publicId: p.publicId })),
 	});
 }
 
@@ -207,7 +207,7 @@ async function reuploadUnavailable(run: Run, error: HubError): Promise<void> {
 	const indexes = new Set<number>();
 	for (const path of paths) {
 		if (typeof path !== 'string') throw error;
-		const index = run.prepared.findIndex((p) => p.asset.path === path);
+		const index = run.prepared.findIndex((p) => p.asset.placeholder === path);
 		if (index < 0) throw error;
 		indexes.add(index);
 	}
@@ -259,7 +259,9 @@ export async function publishNote(deps: PublishDeps): Promise<PublishOutcome> {
 	await probePages(client);
 
 	ui.progress('progress.converting');
-	const converted = convertOrFail(await note.read());
+	const input = await note.read();
+	const nonce = deps.newId().replace(/-/g, '').slice(0, 16).toLowerCase();
+	const converted = convertOrFail({ ...input, nonce });
 	checkLimits(deps, converted);
 
 	const bound = await bindAndCreate(deps);

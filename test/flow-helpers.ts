@@ -113,7 +113,7 @@ export function makeNote(events: string[], options: FakeNoteOptions = {}) {
 	const state = { pageId: options.pageId ?? null, url: options.url ?? null };
 	const note = {
 		path: 'n.md',
-		read: vi.fn((): Promise<ConvertInput> => {
+		read: vi.fn((): Promise<Omit<ConvertInput, 'nonce'>> => {
 			const resolver: ConvertInput['resolver'] = {
 				file: (linkpath) =>
 					linkpath in files
@@ -164,6 +164,10 @@ export interface Harness {
 	ids: string[];
 }
 
+export function testId(index: number): string {
+	return `${index.toString(16).padStart(8, '0')}-ABCD-4000-8000-000000000000`;
+}
+
 export function makeHarness(options: { scripts?: Record<string, Scripted[]>; note?: FakeNoteOptions; data?: Partial<PluginData>; } = {}): Harness {
 	const events: string[] = [];
 	const hub = makeHub(events, options.scripts);
@@ -181,9 +185,9 @@ export function makeHarness(options: { scripts?: Record<string, Scripted[]>; not
 		data,
 		saveData,
 		newId: () => {
-			counter += 1;
-			ids.push(`id${counter}`);
-			return `id${counter}`;
+			const id = testId(++counter);
+			ids.push(id);
+			return id;
 		},
 		sha256: (bytes: ArrayBuffer) => Promise.resolve(`h${bytes.byteLength}`),
 	};
