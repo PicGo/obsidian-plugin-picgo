@@ -3,7 +3,7 @@ import { getEnvironment, type EnvironmentId } from '../env';
 /** What the plugin keeps in `data.json`. Never holds tokens. */
 export interface PluginData {
 	environment: EnvironmentId;
-	/** `${vaultPath}\n${sha256}` → publicId of the private file already uploaded for that content. */
+	/** `${vaultPath}\n${sha256}` → HTTPS URL of the file already uploaded for that content. */
 	assetCache: Record<string, string>;
 	/** Versions this device last saw per page; used to notice edits made elsewhere. */
 	pages: Record<string, { draftVersion: number; publicationVersion: number }>;
@@ -34,7 +34,9 @@ function isVersion(value: unknown): value is number {
 export function normalizePluginData(raw: unknown): PluginData {
 	const record = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
 	const assetCache: Record<string, string> = Object.fromEntries(
-		entriesOf(record.assetCache).filter((entry): entry is [string, string] => typeof entry[1] === 'string'),
+		entriesOf(record.assetCache).filter((entry): entry is [string, string] =>
+			typeof entry[1] === 'string' && entry[1].startsWith('https://'),
+		),
 	);
 	const pages: PluginData['pages'] = Object.fromEntries(
 		entriesOf(record.pages).flatMap(([id, value]) => {

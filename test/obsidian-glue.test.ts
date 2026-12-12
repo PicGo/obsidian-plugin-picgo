@@ -26,13 +26,13 @@ describe('normalizePluginData', () => {
 		const raw = {
 			hubOrigin: 'https://old.example',
 			environment: 'staging',
-			assetCache: { a: 'id1', b: 5 },
+			assetCache: { a: 'https://m.example/a.png', b: 5 },
 			pages: { p1: { draftVersion: 2, publicationVersion: 1, extra: true }, p2: { draftVersion: 'x' }, p3: null },
 		};
 		const data = normalizePluginData(raw);
 		expect(data).toEqual({
 			environment: 'staging',
-			assetCache: { a: 'id1' },
+			assetCache: { a: 'https://m.example/a.png' },
 			pages: { p1: { draftVersion: 2, publicationVersion: 1 } },
 		});
 		expect(data.assetCache).not.toBe(raw.assetCache);

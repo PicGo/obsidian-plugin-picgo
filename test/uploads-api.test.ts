@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { HubClient } from '../src/api/client';
 import { HubError } from '../src/api/errors';
 import type { HttpRequest, HttpResponse, Transport } from '../src/api/transport';
-import { uploadPrivateFile } from '../src/api/uploads';
+import { uploadPublicFile } from '../src/api/uploads';
 
 function reply(status: number, body: unknown): HttpResponse {
 	const text = typeof body === 'string' ? body : JSON.stringify(body);
@@ -21,11 +21,16 @@ function presignData(overrides: PresignData = {}): PresignData {
 	return {
 		objectKey: 'k',
 		publicId: 'u',
+		url: 'https://m.example/u.png',
 		uploadUrl: 'https://r2.example/put?sig',
 		method: 'PUT',
 		headers: { 'Content-Type': 'image/png' },
 		...overrides,
 	};
+}
+
+function presigned(overrides: PresignData = {}): HttpResponse {
+	return reply(200, { success: true, ...presignData(overrides) });
 }
 
 interface SetupOptions {
@@ -36,15 +41,15 @@ interface SetupOptions {
 
 function setup(options: SetupOptions = {}) {
 	const sent: HttpRequest[] = [];
-	const presign = options.presign ?? reply(200, { success: true, data: presignData() });
+	const presign = options.presign ?? presigned();
 	const put = options.put ?? reply(200, '');
 	const completes = [
-		options.complete ?? reply(200, { success: true, data: { publicId: 'u', visibility: 'private', previewUrl: 'https://p' } }),
+		options.complete ?? reply(200, { success: true, data: { item: { publicId: 'u' } } }),
 	].flat();
 	const transport: Transport = (request) => {
 		sent.push(request);
-		if (request.url.endsWith('/api/upload/private/presign')) return Promise.resolve(presign);
-		if (request.url.endsWith('/api/upload/private/complete')) {
+		if (request.url.endsWith('/api/upload/presign')) return Promise.resolve(presign);
+		if (request.url.endsWith('/api/album-items/complete')) {
 			const next = (completes.length > 1 ? completes.shift() : completes[0]) as HttpResponse | Error;
 			return next instanceof Error ? Promise.reject(next) : Promise.resolve(next);
 		}
@@ -71,7 +76,8 @@ function find(sent: HttpRequest[], predicate: (r: HttpRequest) => boolean): Http
 	return request;
 }
 
-const isApi = (r: HttpRequest, suffix: string) => r.url === `https://api.picgo.app/api/upload/private/${suffix}`;
+const isApi = (r: HttpRequest, operation: 'presign' | 'complete') =>
+	r.url === `https://api.picgo.app${operation === 'presign' ? '/api/upload/presign' : '/api/album-items/complete'}`;
 
 async function catchError(promise: Promise<unknown>): Promise<HubError> {
 	try {
@@ -83,12 +89,12 @@ async function catchError(promise: Promise<unknown>): Promise<HubError> {
 	throw new Error('expected the upload to fail');
 }
 
-describe('uploadPrivateFile', () => {
-	it('presigns, PUTs only the presigned headers, completes and returns the publicId', async () => {
+describe('uploadPublicFile', () => {
+	it('presigns publicly and returns the url', async () => {
 		const { client, transport, sent } = setup();
 		const bytes = new Uint8Array([1, 2, 3]).buffer;
-		const publicId = await uploadPrivateFile(client, transport, { fileName: 'a.png', bytes, contentType: 'image/png' });
-		expect(publicId).toBe('u');
+		const url = await uploadPublicFile(client, transport, { fileName: 'a.png', bytes, contentType: 'image/png' });
+		expect(url).toBe('https://m.example/u.png');
 
 		const presign = find(sent, (r) => isApi(r, 'presign'));
 		expect(presign.method).toBe('POST');
@@ -108,9 +114,17 @@ describe('uploadPrivateFile', () => {
 		expect(sent.map((r) => r.method)).toEqual(['POST', 'PUT', 'POST']);
 	});
 
+	it('rejects a presign url that is not https', async () => {
+		const { client, transport, sent } = setup({ presign: presigned({ url: 'http://m.example/u.png' }) });
+		await expect(
+			uploadPublicFile(client, transport, { fileName: 'a.png', bytes: new ArrayBuffer(1), contentType: null }),
+		).rejects.toBeInstanceOf(HubError);
+		expect(sent.map((r) => r.method)).toEqual(['POST']);
+	});
+
 	it('omits contentType from the presign body when it is null', async () => {
 		const { client, transport, sent } = setup();
-		await uploadPrivateFile(client, transport, { fileName: 'a.bin', bytes: new ArrayBuffer(0), contentType: null });
+		await uploadPublicFile(client, transport, { fileName: 'a.bin', bytes: new ArrayBuffer(0), contentType: null });
 		const body = bodyOf(find(sent, (r) => isApi(r, 'presign')));
 		expect(body).toEqual({ filename: 'a.bin', sizeBytes: 0 });
 		expect('contentType' in body).toBe(false);
@@ -118,9 +132,9 @@ describe('uploadPrivateFile', () => {
 
 	it('sends no contentType on the PUT when the presigned headers have none', async () => {
 		const { client, transport, sent } = setup({
-			presign: reply(200, { success: true, data: presignData({ headers: { 'x-amz-meta': 'v' } }) }),
+			presign: presigned({ headers: { 'x-amz-meta': 'v' } }),
 		});
-		await uploadPrivateFile(client, transport, { fileName: 'a.png', bytes: new ArrayBuffer(1), contentType: null });
+		await uploadPublicFile(client, transport, { fileName: 'a.png', bytes: new ArrayBuffer(1), contentType: null });
 		const put = find(sent, (r) => r.method === 'PUT');
 		expect(put.headers).toEqual({ 'x-amz-meta': 'v' });
 		expect(put.contentType).toBeUndefined();
@@ -128,9 +142,9 @@ describe('uploadPrivateFile', () => {
 
 	it('finds the presigned content type case-insensitively', async () => {
 		const { client, transport, sent } = setup({
-			presign: reply(200, { success: true, data: presignData({ headers: { 'content-type': 'video/mp4' } }) }),
+			presign: presigned({ headers: { 'content-type': 'video/mp4' } }),
 		});
-		await uploadPrivateFile(client, transport, { fileName: 'a.mp4', bytes: new ArrayBuffer(1), contentType: 'video/mp4' });
+		await uploadPublicFile(client, transport, { fileName: 'a.mp4', bytes: new ArrayBuffer(1), contentType: 'video/mp4' });
 		const put = find(sent, (r) => r.method === 'PUT');
 		expect(put.headers).toEqual({ 'content-type': 'video/mp4' });
 		expect(put.contentType).toBe('video/mp4');
@@ -138,12 +152,9 @@ describe('uploadPrivateFile', () => {
 
 	it('resolves a relative upload URL against the API origin and still sends only presigned headers', async () => {
 		const { client, transport, sent } = setup({
-			presign: reply(200, {
-				success: true,
-				data: presignData({ uploadUrl: '/api/upload/put/k?ct=image%2Fpng' }),
-			}),
+			presign: presigned({ uploadUrl: '/api/upload/put/k?ct=image%2Fpng' }),
 		});
-		await uploadPrivateFile(client, transport, { fileName: 'a.png', bytes: new ArrayBuffer(1), contentType: 'image/png' });
+		await uploadPublicFile(client, transport, { fileName: 'a.png', bytes: new ArrayBuffer(1), contentType: 'image/png' });
 		const put = find(sent, (r) => r.method === 'PUT');
 		expect(put.url).toBe('https://api.picgo.app/api/upload/put/k?ct=image%2Fpng');
 		expect(put.headers).toEqual({ 'Content-Type': 'image/png' });
@@ -152,10 +163,10 @@ describe('uploadPrivateFile', () => {
 	it('rejects an unexpected upload URL without sending the PUT', async () => {
 		for (const uploadUrl of ['http://r2.example/put', 'ftp://x/y', 'r2.example/put', '']) {
 			const { client, transport, sent } = setup({
-				presign: reply(200, { success: true, data: presignData({ uploadUrl }) }),
+				presign: presigned({ uploadUrl }),
 			});
 			const error = await catchError(
-				uploadPrivateFile(client, transport, { fileName: 'a.png', bytes: new ArrayBuffer(1), contentType: null }),
+				uploadPublicFile(client, transport, { fileName: 'a.png', bytes: new ArrayBuffer(1), contentType: null }),
 			);
 			expect(error).toMatchObject({ kind: 'http', status: 0, code: null, message: 'Unexpected upload URL' });
 			expect(sent.map((r) => r.method)).toEqual(['POST']);
@@ -164,20 +175,20 @@ describe('uploadPrivateFile', () => {
 
 	it('rejects a non-PUT upload method without sending the PUT', async () => {
 		const { client, transport, sent } = setup({
-			presign: reply(200, { success: true, data: presignData({ method: 'POST' }) }),
+			presign: presigned({ method: 'POST' }),
 		});
 		const error = await catchError(
-			uploadPrivateFile(client, transport, { fileName: 'a.png', bytes: new ArrayBuffer(1), contentType: null }),
+			uploadPublicFile(client, transport, { fileName: 'a.png', bytes: new ArrayBuffer(1), contentType: null }),
 		);
 		expect(error).toMatchObject({ kind: 'http', status: 0, code: null, message: 'Unexpected upload method' });
 		expect(sent.map((r) => r.method)).toEqual(['POST']);
 	});
 
 	it('retries a lost complete response with the same body and does not presign again', async () => {
-		const okComplete = reply(200, { success: true, data: { publicId: 'u', visibility: 'private', previewUrl: 'https://p' } });
+		const okComplete = reply(200, { success: true, data: { item: { publicId: 'u' } } });
 		const { client, transport, sent } = setup({ complete: [new Error('offline'), okComplete] });
-		const publicId = await uploadPrivateFile(client, transport, { fileName: 'a.png', bytes: new ArrayBuffer(1), contentType: 'image/png' });
-		expect(publicId).toBe('u');
+		const url = await uploadPublicFile(client, transport, { fileName: 'a.png', bytes: new ArrayBuffer(1), contentType: 'image/png' });
+		expect(url).toBe('https://m.example/u.png');
 		expect(sent.filter((r) => isApi(r, 'presign'))).toHaveLength(1);
 		const completes = sent.filter((r) => isApi(r, 'complete'));
 		expect(completes).toHaveLength(2);
@@ -187,13 +198,13 @@ describe('uploadPrivateFile', () => {
 	it('gives up after two retries of complete and does not retry http errors', async () => {
 		const offline = setup({ complete: new Error('offline') });
 		await expect(
-			uploadPrivateFile(offline.client, offline.transport, { fileName: 'a.png', bytes: new ArrayBuffer(1), contentType: null }),
+			uploadPublicFile(offline.client, offline.transport, { fileName: 'a.png', bytes: new ArrayBuffer(1), contentType: null }),
 		).rejects.toMatchObject({ kind: 'network' });
 		expect(offline.sent.filter((r) => isApi(r, 'complete'))).toHaveLength(3);
 
 		const refused = setup({ complete: reply(413, { success: false, code: 'QUOTA_EXCEEDED', message: 'q' }) });
 		await expect(
-			uploadPrivateFile(refused.client, refused.transport, { fileName: 'a.png', bytes: new ArrayBuffer(1), contentType: null }),
+			uploadPublicFile(refused.client, refused.transport, { fileName: 'a.png', bytes: new ArrayBuffer(1), contentType: null }),
 		).rejects.toMatchObject({ status: 413 });
 		expect(refused.sent.filter((r) => isApi(r, 'complete'))).toHaveLength(1);
 	});
@@ -201,7 +212,7 @@ describe('uploadPrivateFile', () => {
 	it('fails with HubError and skips complete when the PUT returns 403', async () => {
 		const { client, transport, sent } = setup({ put: reply(403, 'Forbidden') });
 		const error = await catchError(
-			uploadPrivateFile(client, transport, { fileName: 'a.png', bytes: new ArrayBuffer(1), contentType: 'image/png' }),
+			uploadPublicFile(client, transport, { fileName: 'a.png', bytes: new ArrayBuffer(1), contentType: 'image/png' }),
 		);
 		expect(error).toMatchObject({ kind: 'http', status: 403, code: null, message: 'Upload failed' });
 		expect(sent.some((r) => isApi(r, 'complete'))).toBe(false);
@@ -210,7 +221,7 @@ describe('uploadPrivateFile', () => {
 	it('wraps a PUT network failure and skips complete', async () => {
 		const { client, transport, sent } = setup({ put: new Error('socket hang up') });
 		const error = await catchError(
-			uploadPrivateFile(client, transport, { fileName: 'a.png', bytes: new ArrayBuffer(1), contentType: null }),
+			uploadPublicFile(client, transport, { fileName: 'a.png', bytes: new ArrayBuffer(1), contentType: null }),
 		);
 		expect(error).toMatchObject({ kind: 'network', status: 0 });
 		expect(sent.some((r) => isApi(r, 'complete'))).toBe(false);
@@ -221,14 +232,14 @@ describe('uploadPrivateFile', () => {
 			presign: reply(415, { success: false, code: 'FORBIDDEN_EXTENSION', message: 'Nope' }),
 		});
 		await expect(
-			uploadPrivateFile(client, transport, { fileName: 'a.exe', bytes: new ArrayBuffer(1), contentType: null }),
+			uploadPublicFile(client, transport, { fileName: 'a.exe', bytes: new ArrayBuffer(1), contentType: null }),
 		).rejects.toMatchObject({ status: 415, code: 'FORBIDDEN_EXTENSION' });
 		expect(sent).toHaveLength(1);
 	});
 
 	it('truncates long file names to 255 UTF-16 units keeping the extension', async () => {
 		const { client, transport, sent } = setup();
-		await uploadPrivateFile(client, transport, {
+		await uploadPublicFile(client, transport, {
 			fileName: `${'a'.repeat(300)}.png`,
 			bytes: new ArrayBuffer(1),
 			contentType: null,
@@ -243,7 +254,7 @@ describe('uploadPrivateFile', () => {
 		const { client, transport, sent } = setup();
 		// 253 ASCII + one astral char (2 units) would end at 255 before ".png"; with ".png" the base must shrink to 251.
 		const fileName = `${'a'.repeat(250)}😀😀.png`;
-		await uploadPrivateFile(client, transport, { fileName, bytes: new ArrayBuffer(1), contentType: null });
+		await uploadPublicFile(client, transport, { fileName, bytes: new ArrayBuffer(1), contentType: null });
 		const filename = bodyOf(find(sent, (r) => isApi(r, 'presign'))).filename as string;
 		expect(filename).toBe(`${'a'.repeat(250)}.png`);
 		expect(filename.length).toBeLessThanOrEqual(255);
@@ -251,7 +262,7 @@ describe('uploadPrivateFile', () => {
 
 	it('truncates safely when there is no usable extension', async () => {
 		const { client, transport, sent } = setup();
-		await uploadPrivateFile(client, transport, {
+		await uploadPublicFile(client, transport, {
 			fileName: `${'a'.repeat(254)}😀`,
 			bytes: new ArrayBuffer(1),
 			contentType: null,
@@ -261,7 +272,7 @@ describe('uploadPrivateFile', () => {
 
 	it('leaves short file names untouched', async () => {
 		const { client, transport, sent } = setup();
-		await uploadPrivateFile(client, transport, { fileName: '图片 1.png', bytes: new ArrayBuffer(1), contentType: null });
+		await uploadPublicFile(client, transport, { fileName: '图片 1.png', bytes: new ArrayBuffer(1), contentType: null });
 		expect(bodyOf(find(sent, (r) => isApi(r, 'presign'))).filename).toBe('图片 1.png');
 	});
 });

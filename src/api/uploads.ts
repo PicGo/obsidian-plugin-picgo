@@ -11,6 +11,7 @@ interface PresignData {
 	objectKey: string;
 	publicId: string;
 	uploadUrl: string;
+	url: string;
 	method: string;
 	headers: Record<string, string>;
 }
@@ -40,14 +41,15 @@ function invalidResponse(): HubError {
 	return new HubError('http', 0, null, 'Invalid response from server');
 }
 
-function readPresign(json: unknown): PresignData {
-	const data = (json as { data?: unknown } | null)?.data as Record<string, unknown> | null | undefined;
+function readPresign(data: unknown): PresignData {
 	if (typeof data !== 'object' || data === null) throw invalidResponse();
-	const { objectKey, publicId, uploadUrl, method, headers } = data;
+	const { objectKey, publicId, uploadUrl, url, method, headers } = data as Record<string, unknown>;
 	if (
 		typeof objectKey !== 'string' ||
 		typeof publicId !== 'string' ||
 		typeof uploadUrl !== 'string' ||
+		typeof url !== 'string' ||
+		!url.startsWith('https://') ||
 		typeof method !== 'string' ||
 		typeof headers !== 'object' ||
 		headers === null
@@ -59,7 +61,7 @@ function readPresign(json: unknown): PresignData {
 		if (typeof value !== 'string') throw invalidResponse();
 		presigned[name] = value;
 	}
-	return { objectKey, publicId, uploadUrl, method, headers: presigned };
+	return { objectKey, publicId, uploadUrl, url, method, headers: presigned };
 }
 
 function resolveUploadUrl(c: HubClient, uploadUrl: string): string {
@@ -70,11 +72,11 @@ function resolveUploadUrl(c: HubClient, uploadUrl: string): string {
 }
 
 /**
- * Presign → PUT → complete. Resolves with the file's `publicId`.
+ * Presign → PUT → complete. Resolves with the file's public URL.
  * The PUT goes straight through `transport` with only the presigned headers, so the
  * Hub token and client header never reach the storage host.
  */
-export async function uploadPrivateFile(
+export async function uploadPublicFile(
 	c: HubClient,
 	transport: Transport,
 	f: { fileName: string; bytes: ArrayBuffer; contentType: string | null },
@@ -86,7 +88,7 @@ export async function uploadPrivateFile(
 	};
 	if (f.contentType !== null) presignBody.contentType = f.contentType;
 
-	const presign = readPresign(await c.request('POST', '/api/upload/private/presign', presignBody));
+	const presign = readPresign(await c.request('POST', '/api/upload/presign', presignBody));
 	if (presign.method !== 'PUT') throw new HubError('http', 0, null, 'Unexpected upload method');
 	const url = resolveUploadUrl(c, presign.uploadUrl);
 	// The storage host must never receive the Hub token or the client header, whatever the response says.
@@ -113,8 +115,8 @@ export async function uploadPrivateFile(
 	const completeBody = { objectKey: presign.objectKey, publicId: presign.publicId, filename };
 	for (let attempt = 0; ; attempt++) {
 		try {
-			await c.request('POST', '/api/upload/private/complete', completeBody);
-			return presign.publicId;
+			await c.request('POST', '/api/album-items/complete', completeBody);
+			return presign.url;
 		} catch (error) {
 			const retryable = error instanceof HubError && error.kind === 'network' && attempt < COMPLETE_RETRIES;
 			if (!retryable) throw error;

@@ -4,7 +4,6 @@ import { HubError } from '../src/api/errors';
 import {
 	createPage,
 	getPage,
-	preflightPage,
 	probePages,
 	publishPage,
 	saveDraft,
@@ -60,6 +59,12 @@ describe('pages API', () => {
 		expect(last(sent)).toMatchObject({ method: 'GET', url: 'https://api.picgo.app/api/pages?limit=1' });
 	});
 
+	it('treats publishingEnabled false as unavailable', async () => {
+		const { client } = setup(reply(200, { success: true, data: { publishingEnabled: false } }));
+		await expect(probePages(client)).rejects.toBeInstanceOf(HubError);
+		await expect(probePages(client)).rejects.toMatchObject({ kind: 'http', status: 503, code: 'PAGE_PUBLISHING_UNAVAILABLE' });
+	});
+
 	it('propagates probe failures', async () => {
 		const { client } = setup(reply(403, { success: false, code: 'FORBIDDEN', message: 'No pages' }));
 		await expect(probePages(client)).rejects.toMatchObject({ status: 403, code: 'FORBIDDEN' });
@@ -79,62 +84,28 @@ describe('pages API', () => {
 		expect(last(sent)).toMatchObject({ method: 'GET', url: 'https://api.picgo.app/api/pages/a%2Fb%20c' });
 	});
 
-	it('saves a draft with exactly the strict body fields', async () => {
+	it('sends exactly the draft fields', async () => {
 		const { client, sent } = setup(reply(200, { success: true, data: detail }));
-		await expect(
-			saveDraft(client, 'p1', {
-				markdown: 'm',
-				title: 't',
-				draftVersion: 2,
-				assets: [{ path: 'assets/a.png', publicId: 'u' }],
-			}),
-		).resolves.toEqual(detail);
+		await expect(saveDraft(client, 'p1', { markdown: 'm', title: 't', draftVersion: 3 })).resolves.toEqual(detail);
 		expect(last(sent)).toMatchObject({ method: 'PUT', url: 'https://api.picgo.app/api/pages/p1/draft' });
-		expect(bodyOf(last(sent))).toEqual({
-			markdown: 'm',
-			title: 't',
-			draftVersion: 2,
-			coverPath: null,
-			assets: [{ path: 'assets/a.png', publicId: 'u' }],
-			requireCompleteAssets: true,
-		});
+		expect(bodyOf(last(sent))).toEqual({ draftVersion: 3, title: 't', markdown: 'm', coverUrl: null });
 	});
 
 	it('does not leak extra input fields into the draft body', async () => {
 		const { client, sent } = setup(reply(200, { success: true, data: detail }));
 		const input = { markdown: 'm', title: 't', draftVersion: 1, assets: [], extra: 'x' };
 		await saveDraft(client, 'p1', input);
-		expect(Object.keys(bodyOf(last(sent))).sort()).toEqual([
-			'assets',
-			'coverPath',
-			'draftVersion',
-			'markdown',
-			'requireCompleteAssets',
-			'title',
-		]);
+		expect(Object.keys(bodyOf(last(sent))).sort()).toEqual(['coverUrl', 'draftVersion', 'markdown', 'title']);
 	});
 
-	it('preflights with POST and no body, encoding the id', async () => {
-		const data = { draftVersion: 2, publicationVersion: 0, confirmation: null, privateAssets: [] };
+	it('sends exactly the publish fields', async () => {
+		const data = { id: 'p1', online: true, publicUrl: 'https://x', publicationVersion: 2, cacheWindowSeconds: 60 };
 		const { client, sent } = setup(reply(200, { success: true, data }));
-		await expect(preflightPage(client, 'a/b')).resolves.toEqual(data);
-		expect(last(sent)).toMatchObject({ method: 'POST', url: 'https://api.picgo.app/api/pages/a%2Fb/preflight' });
-		expect(last(sent).body).toBeUndefined();
-	});
-
-	it('publishes with the strict body', async () => {
-		const data = { id: 'p1', online: true, publicUrl: 'https://x', publicationVersion: 1, cacheWindowSeconds: 60 };
-		const { client, sent } = setup(reply(200, { success: true, data }));
-		await expect(
-			publishPage(client, 'p1', { key: 'k', publicationVersion: 0, draftVersion: 2, confirmation: null }),
-		).resolves.toEqual(data);
+		const key = 'k';
+		const input = { key, publicationVersion: 1, draftVersion: 3, confirmation: 'extra' };
+		await expect(publishPage(client, 'p1', input)).resolves.toEqual(data);
 		expect(last(sent)).toMatchObject({ method: 'POST', url: 'https://api.picgo.app/api/pages/p1/publish' });
-		expect(bodyOf(last(sent))).toEqual({
-			key: 'k',
-			publicationVersion: 0,
-			draftVersion: 2,
-			confirmation: null,
-		});
+		expect(bodyOf(last(sent))).toEqual({ key, publicationVersion: 1, draftVersion: 3 });
 	});
 
 	it('withdraws with the strict body', async () => {
@@ -149,7 +120,7 @@ describe('pages API', () => {
 		const { client } = setup(
 			reply(409, { success: false, code: 'PAGE_DRAFT_CONFLICT', message: 'Conflict', details: { draftVersion: 5 } }),
 		);
-		await expect(saveDraft(client, 'p1', { markdown: '', title: 't', draftVersion: 1, assets: [] })).rejects.toMatchObject({
+		await expect(saveDraft(client, 'p1', { markdown: '', title: 't', draftVersion: 1 })).rejects.toMatchObject({
 			status: 409,
 			code: 'PAGE_DRAFT_CONFLICT',
 			details: { draftVersion: 5 },
