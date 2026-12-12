@@ -40,6 +40,8 @@ Before you confirm, the plugin converts the note locally and checks which refere
 
 Only after you confirm does the plugin create or reuse the page, upload files that are not already cached, save the draft and publish the page. Files already uploaded to your PicGo Cloud album stay there and remain accessible to anyone with their links if publishing fails or you cancel at a later prompt. Withdrawing the page does not remove the files either. You can delete them from your album in the PicGo Cloud portal.
 
+After deleting uploaded files from the album, use **Clear upload cache** in the PicGo plugin settings before publishing again.
+
 ## Limitations
 
 - **Pages are invite-only for now.** The page feature is currently open only to invited accounts. Other accounts see "Pages are not enabled for this account yet."

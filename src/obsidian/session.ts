@@ -14,7 +14,7 @@ import { defaultDeviceName, normalizeDeviceName } from '../device';
 import { getEnvironment, type Environment, type EnvironmentId } from '../env';
 import { t, type MessageKey } from '../i18n';
 import { BusyGuard } from '../publish/busy';
-import { switchEnvironment, type PluginData } from '../publish/state';
+import { clearUploadCache, switchEnvironment, type PluginData } from '../publish/state';
 import { ManualCodeModal } from './login-ui';
 import { openExternal, showError, showNotice } from './notices';
 import { openPluginSettings } from './open-settings';
@@ -100,7 +100,7 @@ export class Session {
 		if (!(await this.publishGuard.run(task))) showNotice(t('publish.running'));
 	}
 
-	/** True (with a notice) while a publish or withdraw runs; it works on data that sign-out and environment switch replace. */
+	/** True (with a notice) while a publish or withdraw runs. */
 	private rejectWhileBusy(): boolean {
 		if (!this.publishGuard.isBusy) return false;
 		showNotice(t('publish.waitForCurrent'));
@@ -242,6 +242,13 @@ export class Session {
 		}
 		this.notifyAuthChange();
 		showNotice(t('settings.environmentChanged'));
+	}
+
+	async clearUploadCache(): Promise<void> {
+		if (this.rejectWhileBusy()) return;
+		clearUploadCache(this.data);
+		await this.saveData();
+		showNotice(t('settings.uploadCacheCleared'));
 	}
 
 	// ----- token -----

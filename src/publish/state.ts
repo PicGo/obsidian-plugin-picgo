@@ -19,6 +19,10 @@ export function assetCacheKey(vaultPath: string, sha256: string): string {
 	return `${vaultPath}\n${sha256}`;
 }
 
+export function clearUploadCache(data: PluginData): void {
+	data.assetCache = {};
+}
+
 function entriesOf(value: unknown): [string, unknown][] {
 	return typeof value === 'object' && value !== null && !Array.isArray(value) ? Object.entries(value) : [];
 }

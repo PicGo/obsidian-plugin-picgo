@@ -46,6 +46,15 @@ export class PicGoSettingTab extends PluginSettingTab {
 					.onChange((value) => this.session.setDeviceName(value)),
 			);
 
+		new Setting(containerEl)
+			.setName(t('settings.clearUploadCache'))
+			.setDesc(t('settings.clearUploadCacheDesc'))
+			.addButton((button) =>
+				button
+					.setButtonText(t('settings.clearUploadCache'))
+					.onClick(() => void this.session.attempt('clear upload cache failed', () => this.session.clearUploadCache())),
+			);
+
 		const account = new Setting(containerEl).setName(t('settings.account'));
 		if (this.session.isSignedIn()) {
 			account
