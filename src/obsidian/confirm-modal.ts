@@ -1,7 +1,6 @@
 import { Modal, Setting, type App } from 'obsidian';
 import { t } from '../i18n';
 import type { PublishSummary, PublishUi } from '../publish/flow';
-import { describeAffectedPages } from '../publish/affected';
 import { describeDegradations } from '../publish/degradations';
 import type { MessageKey } from '../i18n';
 import type { ProgressNotice } from './notices';
@@ -99,21 +98,16 @@ export class ModalPublishUi implements PublishUi {
 
 	confirmPublish(summary: PublishSummary): Promise<boolean> {
 		this.progressNotice.hide();
-		const files = summary.privateAssets;
+		const { uploads } = summary;
 		const degradations = describeDegradations(summary.degradations);
 		return ask(this.app, {
 			title: t('confirm.title', { title: summary.title }),
 			render: (el) => {
 				paragraph(el, `${t('confirm.link')}: ${summary.url ?? t('confirm.linkAfterPublish')}`);
-				if (files.length > 0) {
-					el.createEl('h4', { text: t('confirm.filesHeading') });
-					const ul = el.createEl('ul');
-					for (const file of files) {
-						const item = ul.createEl('li', { text: file.fileName });
-						for (const line of describeAffectedPages(file)) {
-							item.createDiv({ cls: 'setting-item-description', text: line });
-						}
-					}
+				if (uploads.length > 0) {
+					el.createEl('h4', { text: t('confirm.uploadsHeading') });
+					list(el, uploads.map((file) => file.fileName));
+					paragraph(el, t('confirm.uploadsNote'));
 				}
 				if (degradations.length > 0) {
 					el.createEl('h4', { text: t('confirm.degradationsHeading') });
@@ -121,7 +115,7 @@ export class ModalPublishUi implements PublishUi {
 				}
 			},
 			choices: [
-				{ label: files.length > 0 ? t('confirm.publishFiles', { n: files.length }) : t('confirm.publish'), value: true, cta: true },
+				{ label: uploads.length > 0 ? t('confirm.uploadAndPublish', { n: uploads.length }) : t('confirm.publish'), value: true, cta: true },
 				{ label: t('confirm.cancel'), value: false },
 			],
 			dismissed: false,

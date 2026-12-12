@@ -24,11 +24,11 @@ describe('i18n', () => {
 
 	it('fills {{name}} placeholders', () => {
 		setLocale('en');
-		expect(t('confirm.publishFiles', { n: 3 })).toBe('Make 3 files public and publish');
+		expect(t('confirm.uploadAndPublish', { n: 3 })).toBe('Upload 3 files and publish');
 	});
 
 	it('leaves unknown placeholders untouched', () => {
 		setLocale('en');
-		expect(t('confirm.publishFiles')).toBe('Make {{n}} files public and publish');
+		expect(t('confirm.uploadAndPublish')).toBe('Upload {{n}} files and publish');
 	});
 });

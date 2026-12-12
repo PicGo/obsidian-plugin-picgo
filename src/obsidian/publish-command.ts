@@ -37,6 +37,7 @@ export async function runPublish(session: Session, file: TFile): Promise<void> {
 				data: session.data,
 				saveData: () => session.saveData(),
 				newId: () => crypto.randomUUID(),
+				nonce: () => crypto.randomUUID().replace(/-/g, '').slice(0, 16),
 				sha256: sha256Hex,
 			});
 			progress.hide();

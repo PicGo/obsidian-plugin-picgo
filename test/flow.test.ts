@@ -4,6 +4,7 @@ import { MAX_MARKDOWN_BYTES, MAX_UPLOAD_BYTES } from '../src/constants';
 import { PublishError, publishNote, withdrawNote } from '../src/publish/flow';
 import {
 	NETWORK_ERROR,
+	NONCE,
 	createdOk,
 	draftOk,
 	fail,
@@ -11,25 +12,23 @@ import {
 	makeHarness,
 	ok,
 	pageDetail,
+	presigned,
 	testId,
 	type Harness,
 } from './flow-helpers';
 
 const PUBLISH = 'POST /api/pages/:id/publish';
-const PREFLIGHT = 'POST /api/pages/:id/preflight';
+const PROBE = 'GET /api/pages?limit=1';
+const GET_PAGE = 'GET /api/pages/:id';
 const DRAFT = 'PUT /api/pages/:id/draft';
 const CREATE = 'POST /api/pages';
-const PRESIGN = 'POST /api/upload/private/presign';
+const PRESIGN = 'POST /api/upload/presign';
 const WITHDRAW = 'POST /api/pages/:id/withdraw';
 
-const A_PLACEHOLDER = 'https://picgo-pending.invalid/00000001abcd4000/0';
+const A_URL = 'https://m.example/pub1.png';
 
 function bodies(h: Harness, route: string): Record<string, unknown>[] {
 	return h.hub.requests(route).map((request) => jsonBody(request));
-}
-
-function preflight(draftVersion: number, confirmation: string | null) {
-	return ok({ draftVersion, publicationVersion: 0, confirmation, privateAssets: [] });
 }
 
 function published(publicUrl: string | null, publicationVersion = 1) {
@@ -41,114 +40,126 @@ describe('publishNote', () => {
 		const h = makeHarness();
 		const outcome = await publishNote(h.deps);
 		expect(outcome).toEqual({ kind: 'published', url: 'https://p.example/x', cacheWindowSeconds: 60 });
-		expect(h.events.indexOf(`setPageId ${testId(2)}`)).toBeGreaterThanOrEqual(0);
-		expect(h.events.indexOf(`setPageId ${testId(2)}`)).toBeLessThan(h.events.indexOf(`http ${CREATE}`));
+		expect(h.events.indexOf(`setPageId ${testId(1)}`)).toBeGreaterThanOrEqual(0);
+		expect(h.events.indexOf(`setPageId ${testId(1)}`)).toBeLessThan(h.events.indexOf(`http ${CREATE}`));
 		expect(h.events[0]).toBe('http GET /api/pages?limit=1');
 		expect(h.events).toContain('setUrl https://p.example/x');
-		expect(h.data.pages[testId(2)]).toEqual({ draftVersion: 2, publicationVersion: 1 });
-		expect(bodies(h, CREATE)).toEqual([{ id: testId(2) }]);
+		expect(h.data.pages[testId(1)]).toEqual({ draftVersion: 2, publicationVersion: 1 });
+		expect(bodies(h, CREATE)).toEqual([{ id: testId(1) }]);
 	});
 
 	it('uploads only the assets the note references', async () => {
 		const h = makeHarness({ note: { files: { 'a.png': 3, 'unused.png': 4 } } });
 		await publishNote(h.deps);
-		expect(h.note.readAsset.mock.calls).toEqual([['a.png']]);
+		expect(h.note.readAsset.mock.calls).toEqual([['a.png'], ['a.png']]);
 		expect(h.hub.count(PRESIGN)).toBe(1);
-		expect(bodies(h, DRAFT)[0]?.assets).toEqual([{ path: A_PLACEHOLDER, publicId: 'pub1' }]);
+		expect(bodies(h, DRAFT)[0]?.markdown).toEqual(expect.stringContaining(A_URL));
 	});
 
 	it('reuses cached assets without uploading', async () => {
 		const h = makeHarness({
-			scripts: { [CREATE]: [ok(pageDetail(testId(2), 1)), ok(pageDetail(testId(2), 2))] },
+			scripts: { [CREATE]: [ok(pageDetail(testId(1), 1)), ok(pageDetail(testId(1), 2))] },
 		});
 		await publishNote(h.deps);
 		expect(h.hub.count(PRESIGN)).toBe(1);
-		expect(Object.values(h.data.assetCache)).toEqual(['pub1']);
+		expect(Object.values(h.data.assetCache)).toEqual([A_URL]);
 		await publishNote(h.deps);
 		expect(h.hub.count(PRESIGN)).toBe(1);
 		expect(h.hub.count(DRAFT)).toBe(2);
-		expect(bodies(h, DRAFT)[1]?.assets).toEqual([{ path: 'https://picgo-pending.invalid/00000004abcd4000/0', publicId: 'pub1' }]);
+		expect(bodies(h, DRAFT)[1]?.markdown).toEqual(expect.stringContaining(A_URL));
 	});
 
-	it('cancel at confirmation leaves nothing public', async () => {
-		const h = makeHarness();
+	it.each([null, 'pg'])('cancel sends nothing but the probe (and lookup for page %s)', async (pageId) => {
+		const h = makeHarness({ note: { pageId } });
 		h.ui.confirmPublish.mockResolvedValue(false);
 		await expect(publishNote(h.deps)).resolves.toEqual({ kind: 'cancelled' });
-		expect(h.hub.count(PUBLISH)).toBe(0);
-		expect(h.hub.count(DRAFT)).toBe(1);
+		expect(h.hub.sent.map(({ route }) => route)).toEqual(pageId === null ? [PROBE] : [PROBE, GET_PAGE]);
+		expect(h.note.setPageId).not.toHaveBeenCalled();
+		expect(h.note.setUrl).not.toHaveBeenCalled();
+		expect(h.saveData).not.toHaveBeenCalled();
 	});
 
-	it('shows the summary from the conversion and preflight', async () => {
+	it('shows the conversion summary and gets the URL from the bound page', async () => {
 		const h = makeHarness({
 			note: { url: 'https://bound.example/p', pageId: 'pg', text: '# T\n%%hidden%%\n![[a.png]]\n' },
-			scripts: {
-				[DRAFT]: [(r) => ok(pageDetail('pg', Number(jsonBody(r).draftVersion) + 1, { publicUrl: 'https://detail.example/p' }))],
-				[PREFLIGHT]: [
-					ok({
-						draftVersion: 2,
-						publicationVersion: 0,
-						confirmation: 'c',
-						privateAssets: [{ publicId: 'p', fileName: 'a.png', affectedPageCount: 1, affectedPages: [] }],
-					}),
-				],
-			},
+			scripts: { [GET_PAGE]: [ok(pageDetail('pg', 2, { publicUrl: 'https://detail.example/p' }))] },
 		});
 		await publishNote(h.deps);
-		const summary = h.ui.confirmPublish.mock.calls[0]?.[0];
-		// The page's own address, never the note's picgo-url (it may belong to the other environment).
-		expect(summary?.url).toBe('https://detail.example/p');
-		expect(summary?.title).toBe('n');
-		expect(summary?.privateAssets).toHaveLength(1);
-		expect(summary?.degradations).toEqual({ commentRemoved: 1 });
-	});
-
-	it('falls back to the page URL, then null, in the summary', async () => {
-		const withUrl = makeHarness({
-			scripts: { [DRAFT]: [(r) => ok(pageDetail('x', Number(jsonBody(r).draftVersion) + 1, { publicUrl: 'https://detail.example/p' }))] },
+		expect(h.ui.confirmPublish.mock.calls[0]?.[0]).toEqual({
+			url: 'https://detail.example/p',
+			title: 'n',
+			uploads: [{ fileName: 'a.png', size: 3 }],
+			degradations: { commentRemoved: 1 },
 		});
-		await publishNote(withUrl.deps);
-		expect(withUrl.ui.confirmPublish.mock.calls[0]?.[0].url).toBe('https://detail.example/p');
-
-		const without = makeHarness();
-		await publishNote(without.deps);
-		expect(without.ui.confirmPublish.mock.calls[0]?.[0].url).toBeNull();
 	});
 
-	it('re-preflights and asks again after PAGE_CONFIRMATION_REQUIRED', async () => {
+	it.each([null, 'pg'])('shows no link when no page exists (binding %s)', async (pageId) => {
+		const h = makeHarness({
+			note: { pageId, url: 'https://old.example/p' },
+			scripts: { [GET_PAGE]: [fail(404, 'NOT_FOUND')] },
+		});
+		await publishNote(h.deps);
+		expect(h.ui.confirmPublish.mock.calls[0]?.[0].url).toBeNull();
+	});
+
+	it('lists only files that are not cached', async () => {
+		const h = makeHarness({
+			note: { files: { 'a.png': 3, 'b.png': 4 }, text: '![[a.png]]\n![[b.png]]\n' },
+			data: { assetCache: { 'a.png\nh3': A_URL } },
+		});
+		h.ui.confirmPublish.mockResolvedValue(false);
+		await publishNote(h.deps);
+		expect(h.ui.confirmPublish.mock.calls[0]?.[0].uploads).toEqual([{ fileName: 'b.png', size: 4 }]);
+	});
+
+	it('uploads, replaces and saves https urls', async () => {
+		const h = makeHarness();
+		await publishNote(h.deps);
+		const body = bodies(h, DRAFT)[0];
+		expect(body?.markdown).toEqual(expect.stringContaining(A_URL));
+		expect(body?.markdown).not.toEqual(expect.stringContaining('picgo-pending.invalid'));
+		expect(Object.keys(body ?? {}).sort()).toEqual(['coverUrl', 'draftVersion', 'markdown', 'title']);
+	});
+
+	it('unreplaced placeholder never reaches the server', async () => {
+		// The conversion has no asset for index 1, so the run's second placeholder cannot be replaced.
+		const h = makeHarness({ note: { text: `![[a.png]]\n\n[missing](https://picgo-pending.invalid/${NONCE}/1)\n` } });
+		await expect(publishNote(h.deps)).rejects.toMatchObject({ name: 'PublishError', key: 'error.convertFailed' });
+		expect(h.hub.count(DRAFT)).toBe(0);
+	});
+
+	it('publishes with exactly key, publicationVersion and draftVersion', async () => {
+		const h = makeHarness({ scripts: { [DRAFT]: [ok(pageDetail('x', 4, { publicationVersion: 3 }))] } });
+		await publishNote(h.deps);
+		expect(bodies(h, PUBLISH)).toEqual([{ key: testId(2), publicationVersion: 3, draftVersion: 4 }]);
+	});
+
+	it('retries a publication conflict with a fresh save and key', async () => {
 		const h = makeHarness({
 			scripts: {
-				[PREFLIGHT]: [preflight(2, 'c1'), preflight(3, 'c2')],
-				[PUBLISH]: [fail(409, 'PAGE_CONFIRMATION_REQUIRED'), published('https://p.example/x')],
+				[DRAFT]: [ok(pageDetail('x', 2)), ok(pageDetail('x', 3, { publicationVersion: 1 }))],
+				[PUBLISH]: [fail(409, 'PAGE_PUBLICATION_CONFLICT'), published('https://p.example/x', 2)],
 			},
 		});
 		await expect(publishNote(h.deps)).resolves.toMatchObject({ kind: 'published' });
-		expect(h.ui.confirmPublish).toHaveBeenCalledTimes(2);
-		expect(h.hub.count(PREFLIGHT)).toBe(2);
-		expect(h.hub.count(DRAFT)).toBe(2);
-		// the second save uses the version recorded after the first one
+		expect(h.ui.confirmPublish).toHaveBeenCalledTimes(1);
 		expect(bodies(h, DRAFT).map((b) => b.draftVersion)).toEqual([1, 2]);
-		const publishBodies = bodies(h, PUBLISH);
-		expect(publishBodies.map((b) => b.confirmation)).toEqual(['c1', 'c2']);
-		expect(publishBodies.map((b) => b.draftVersion)).toEqual([2, 3]);
-		expect(new Set(publishBodies.map((b) => b.key)).size).toBe(2);
+		expect(bodies(h, PUBLISH)).toEqual([
+			{ key: testId(2), publicationVersion: 0, draftVersion: 2 },
+			{ key: testId(3), publicationVersion: 1, draftVersion: 3 },
+		]);
 	});
 
-	it('stops asking after two confirmation rounds and throws the last error', async () => {
+	it('gives up after two publication conflict retries', async () => {
 		const h = makeHarness({ scripts: { [PUBLISH]: [fail(409, 'PAGE_PUBLICATION_CONFLICT')] } });
 		await expect(publishNote(h.deps)).rejects.toMatchObject({ code: 'PAGE_PUBLICATION_CONFLICT' });
+		expect(h.hub.count(DRAFT)).toBe(3);
 		expect(h.hub.count(PUBLISH)).toBe(3);
-		expect(h.ui.confirmPublish).toHaveBeenCalledTimes(3);
+		expect(h.ui.confirmPublish).toHaveBeenCalledTimes(1);
 		expect(new Set(bodies(h, PUBLISH).map((b) => b.key)).size).toBe(3);
 	});
 
-	it('does not re-confirm when the user cancels the second round', async () => {
-		const h = makeHarness({ scripts: { [PUBLISH]: [fail(409, 'PAGE_CONFIRMATION_REQUIRED')] } });
-		h.ui.confirmPublish.mockResolvedValueOnce(true).mockResolvedValue(false);
-		await expect(publishNote(h.deps)).resolves.toEqual({ kind: 'cancelled' });
-		expect(h.hub.count(PUBLISH)).toBe(1);
-	});
-
-	it('retries publish with the same key on network errors', async () => {
+	it('same key on network retry', async () => {
 		const h = makeHarness({ scripts: { [PUBLISH]: [NETWORK_ERROR, published('https://p.example/x')] } });
 		await expect(publishNote(h.deps)).resolves.toMatchObject({ kind: 'published' });
 		const keys = bodies(h, PUBLISH).map((b) => b.key);
@@ -258,38 +269,8 @@ describe('publishNote', () => {
 		h.ui.confirmOverwrite.mockResolvedValueOnce(true).mockResolvedValue(false);
 		await expect(publishNote(h.deps)).resolves.toEqual({ kind: 'cancelled' });
 		expect(bodies(h, DRAFT).map((b) => b.draftVersion)).toEqual([5]);
-		expect(h.hub.count(PREFLIGHT)).toBe(0);
-		expect(h.ui.confirmPublish).not.toHaveBeenCalled();
-	});
-
-	it('does not show the dialog or publish when the preflight describes a newer draft than the one just saved', async () => {
-		// Saved v2, but the preflight already sees v3 (a Portal edit in between).
-		const h = makeHarness({ scripts: { [PREFLIGHT]: [preflight(3, 'c1'), preflight(4, 'c2')] } });
-		h.ui.confirmPublish.mockResolvedValue(false);
-		h.ui.confirmOverwrite.mockResolvedValue(false);
-		await expect(publishNote(h.deps)).resolves.toEqual({ kind: 'cancelled' });
-		expect(h.ui.confirmOverwrite).toHaveBeenCalledTimes(1);
-		expect(h.ui.confirmPublish).not.toHaveBeenCalled();
 		expect(h.hub.count(PUBLISH)).toBe(0);
-		expect(bodies(h, DRAFT)).toHaveLength(1);
-	});
-
-	it('goes back, saves over the approved newer draft and confirms what was saved', async () => {
-		const h = makeHarness({ scripts: { [PREFLIGHT]: [preflight(3, 'c1'), () => preflight(4, 'c2')] } });
-		await expect(publishNote(h.deps)).resolves.toMatchObject({ kind: 'published' });
-		expect(h.ui.confirmOverwrite).toHaveBeenCalledTimes(1);
-		expect(bodies(h, DRAFT).map((b) => b.draftVersion)).toEqual([1, 3]);
 		expect(h.ui.confirmPublish).toHaveBeenCalledTimes(1);
-		expect(bodies(h, PUBLISH).map((b) => b.draftVersion)).toEqual([4]);
-	});
-
-	it('gives up after repeated remote edits between save and preflight', async () => {
-		let version = 10;
-		// Always far ahead of whatever was just saved.
-		const h = makeHarness({ scripts: { [PREFLIGHT]: [() => preflight((version += 100), 'c')] } });
-		await expect(publishNote(h.deps)).rejects.toMatchObject({ code: 'PAGE_DRAFT_CONFLICT' });
-		expect(h.hub.count(PUBLISH)).toBe(0);
-		expect(h.ui.confirmPublish).not.toHaveBeenCalled();
 	});
 
 	it('asks at the conflict when no earlier version check happened, and cancels on refusal', async () => {
@@ -303,7 +284,7 @@ describe('publishNote', () => {
 		refuse.ui.confirmOverwrite.mockResolvedValue(false);
 		await expect(publishNote(refuse.deps)).resolves.toEqual({ kind: 'cancelled' });
 		expect(refuse.hub.count(DRAFT)).toBe(1);
-		expect(refuse.hub.count(PREFLIGHT)).toBe(0);
+		expect(refuse.hub.count(PUBLISH)).toBe(0);
 	});
 
 	it('throws a second draft conflict instead of looping', async () => {
@@ -312,55 +293,34 @@ describe('publishNote', () => {
 		expect(h.hub.count(DRAFT)).toBe(2);
 	});
 
-	it('re-uploads assets the server reports unavailable', async () => {
-		const h = makeHarness({
-			scripts: { [DRAFT]: [fail(409, 'PAGE_ASSET_UNAVAILABLE', { paths: [A_PLACEHOLDER] }), draftOk] },
+	it('rejects an attachment that changed after the user confirmed', async () => {
+		const h = makeHarness();
+		h.deps.sha256 = (bytes) => Promise.resolve(String(new Uint8Array(bytes)[0]));
+		h.ui.confirmPublish.mockImplementation(() => {
+			h.note.readAsset.mockResolvedValueOnce(new Uint8Array([1, 0, 0]).buffer);
+			return Promise.resolve(true);
 		});
-		await expect(publishNote(h.deps)).resolves.toMatchObject({ kind: 'published' });
-		expect(h.hub.count(PRESIGN)).toBe(2);
-		expect(bodies(h, DRAFT).map((b) => b.assets)).toEqual([
-			[{ path: A_PLACEHOLDER, publicId: 'pub1' }],
-			[{ path: A_PLACEHOLDER, publicId: 'pub2' }],
-		]);
-		expect(Object.values(h.data.assetCache)).toEqual(['pub2']);
+		await expect(publishNote(h.deps)).rejects.toMatchObject({ name: 'PublishError', key: 'error.convertFailed' });
+		expect(h.hub.count(PRESIGN)).toBe(0);
+		expect(h.hub.count('PUT /put')).toBe(0);
+		expect(h.hub.count(DRAFT)).toBe(0);
+		expect(h.data.assetCache).toEqual({});
 	});
 
-	it('throws when the server reports an unavailable path the note does not have', async () => {
-		const h = makeHarness({
-			scripts: { [DRAFT]: [fail(409, 'PAGE_ASSET_UNAVAILABLE', { paths: [A_PLACEHOLDER, 'https://picgo-pending.invalid/00000001abcd4000/1'] })] },
-		});
-		await expect(publishNote(h.deps)).rejects.toMatchObject({ code: 'PAGE_ASSET_UNAVAILABLE' });
-		expect(h.hub.count(PRESIGN)).toBe(1);
-		expect(h.hub.count(DRAFT)).toBe(1);
-	});
-
-	it('throws when the unavailable paths are malformed', async () => {
-		for (const details of [undefined, { paths: 'x' }, { paths: [1] }, { paths: [] }]) {
-			const h = makeHarness({ scripts: { [DRAFT]: [fail(409, 'PAGE_ASSET_UNAVAILABLE', details)] } });
-			await expect(publishNote(h.deps)).rejects.toMatchObject({ code: 'PAGE_ASSET_UNAVAILABLE' });
-			expect(h.hub.count(DRAFT)).toBe(1);
-		}
-	});
-
-	it('throws when the retry after re-upload fails again', async () => {
-		const h = makeHarness({
-			scripts: { [DRAFT]: [fail(409, 'PAGE_ASSET_UNAVAILABLE', { paths: [A_PLACEHOLDER] })] },
-		});
-		await expect(publishNote(h.deps)).rejects.toMatchObject({ code: 'PAGE_ASSET_UNAVAILABLE' });
-		expect(h.hub.count(DRAFT)).toBe(2);
-		expect(h.hub.count(PRESIGN)).toBe(2);
-	});
-
-	it('keeps already uploaded assets cached when a later upload fails', async () => {
+	it('an upload failure stops before saving and keeps finished uploads cached', async () => {
 		const h = makeHarness({
 			note: { files: { 'a.png': 3, 'b.png': 4 }, text: '![[a.png]]\n![[b.png]]\n' },
 			scripts: {
-				'POST /api/upload/private/complete': [ok({ publicId: 'x', visibility: 'private', previewUrl: 'u' }), fail(413, 'QUOTA_EXCEEDED')],
+				[PRESIGN]: [presigned(1), () => {
+					expect(h.data.assetCache).toEqual({ 'a.png\nh3': A_URL });
+					expect(h.saveData).toHaveBeenCalledTimes(1);
+					return fail(413, 'QUOTA_EXCEEDED');
+				}],
 			},
 		});
-		await expect(publishNote(h.deps)).rejects.toMatchObject({ code: 'QUOTA_EXCEEDED' });
-		expect(Object.values(h.data.assetCache)).toEqual(['pub1']);
-		expect(h.saveData).toHaveBeenCalled();
+		await expect(publishNote(h.deps)).rejects.toMatchObject({ name: 'HubError', status: 413, code: 'QUOTA_EXCEEDED' });
+		expect(h.data.assetCache).toEqual({ 'a.png\nh3': A_URL });
+		expect(h.saveData).toHaveBeenCalledTimes(1);
 		expect(h.hub.count(DRAFT)).toBe(0);
 	});
 
@@ -387,10 +347,10 @@ describe('publishNote', () => {
 		await expect(publishNote(h.deps)).resolves.toMatchObject({ kind: 'published' });
 		expect(h.ui.confirmRecreate).toHaveBeenCalledTimes(1);
 		expect(h.events.indexOf('setUrl null')).toBeGreaterThanOrEqual(0);
-		expect(h.events.indexOf('setUrl null')).toBeLessThan(h.events.indexOf(`setPageId ${testId(2)}`));
-		expect(bodies(h, CREATE)).toEqual([{ id: 'old' }, { id: testId(2) }]);
+		expect(h.events.indexOf('setUrl null')).toBeLessThan(h.events.indexOf(`setPageId ${testId(1)}`));
+		expect(bodies(h, CREATE)).toEqual([{ id: 'old' }, { id: testId(1) }]);
 		expect(h.data.pages.old).toBeUndefined();
-		expect(h.data.pages[testId(2)]).toBeDefined();
+		expect(h.data.pages[testId(1)]).toBeDefined();
 	});
 
 	it('cancels when the user declines to recreate', async () => {
@@ -432,9 +392,9 @@ describe('publishNote', () => {
 			const h = makeHarness({ note: { pageId: 'pg', url: 'https://p.example/pg', others: ['b.md'] } });
 			h.ui.chooseDuplicate.mockResolvedValue('new');
 			await publishNote(h.deps);
-			expect(bodies(h, CREATE)).toEqual([{ id: testId(2) }]);
-			expect(h.events.indexOf('setUrl null')).toBeLessThan(h.events.indexOf(`setPageId ${testId(2)}`));
-			expect(h.events.indexOf(`setPageId ${testId(2)}`)).toBeLessThan(h.events.indexOf(`http ${CREATE}`));
+			expect(bodies(h, CREATE)).toEqual([{ id: testId(1) }]);
+			expect(h.events.indexOf('setUrl null')).toBeLessThan(h.events.indexOf(`setPageId ${testId(1)}`));
+			expect(h.events.indexOf(`setPageId ${testId(1)}`)).toBeLessThan(h.events.indexOf(`http ${CREATE}`));
 		});
 
 		it('cancels before any write when the user cancels', async () => {

@@ -3,20 +3,19 @@ import { HubError } from '../api/errors';
 import {
 	createPage,
 	getPage,
-	preflightPage,
 	probePages,
 	publishPage,
 	saveDraft,
 	withdrawPage,
 	type PageDetail,
-	type PagePreflight,
 	type PagePublishResult,
 } from '../api/pages';
 import type { Transport } from '../api/transport';
-import { uploadPrivateFile } from '../api/uploads';
+import { uploadPublicFile } from '../api/uploads';
 import { MAX_MARKDOWN_BYTES, MAX_UPLOAD_BYTES } from '../constants';
 import { convertNote } from '../convert';
 import { contentTypeFor } from '../convert/media-types';
+import { findPlaceholders, replacePlaceholders } from '../convert/placeholders';
 import type { AssetRef, ConvertInput, ConvertResult } from '../convert/types';
 import type { MessageKey } from '../i18n';
 import { assetCacheKey, type PluginData } from './state';
@@ -24,7 +23,7 @@ import { assetCacheKey, type PluginData } from './state';
 export interface PublishSummary {
 	title: string;
 	url: string | null;
-	privateAssets: PagePreflight['privateAssets'];
+	uploads: { fileName: string; size: number }[];
 	degradations: ConvertResult['degradations'];
 }
 
@@ -60,6 +59,7 @@ export interface PublishDeps {
 	data: PluginData;
 	saveData(): Promise<void>;
 	newId(): string;
+	nonce(): string;
 	sha256(bytes: ArrayBuffer): Promise<string>;
 }
 
@@ -77,27 +77,26 @@ export class PublishError extends Error {
 
 const CANCELLED: PublishOutcome = { kind: 'cancelled' };
 const NETWORK_RETRIES = 2;
-const CONFIRMATION_ROUNDS = 2;
+const PUBLICATION_CONFLICT_RETRIES = 2;
 
-interface PreparedAsset {
+interface PendingUpload {
 	asset: AssetRef;
-	publicId: string;
-	cacheKey: string;
+	size: number;
+	sha256: string;
 }
 
 /** State of one publish run. */
 interface Run {
 	deps: PublishDeps;
 	id: string;
-	converted: ConvertResult;
-	prepared: PreparedAsset[];
+	title: string;
+	markdown: string;
 	draftVersion: number;
 	/** The remote draft version the user agreed to overwrite; a newer remote version asks again. */
 	approvedRemoteVersion: number | null;
 }
 
-const hasCode = (error: unknown, ...codes: string[]): error is HubError =>
-	error instanceof HubError && error.code !== null && codes.includes(error.code);
+const hasCode = (error: unknown, code: string): error is HubError => error instanceof HubError && error.code === code;
 
 function detailsOf(error: HubError): Record<string, unknown> {
 	return typeof error.details === 'object' && error.details !== null ? (error.details as Record<string, unknown>) : {};
@@ -120,21 +119,34 @@ function extensionOf(fileName: string): string {
 	return dot < 0 ? '' : fileName.slice(dot + 1);
 }
 
-async function prepareAsset(deps: PublishDeps, asset: AssetRef): Promise<PreparedAsset> {
-	const bytes = await deps.note.readAsset(asset.vaultPath);
-	const cacheKey = assetCacheKey(asset.vaultPath, await deps.sha256(bytes));
-	let publicId = deps.data.assetCache[cacheKey];
-	if (publicId === undefined) {
-		publicId = await uploadPrivateFile(deps.client, deps.transport, {
-			fileName: asset.fileName,
-			bytes,
-			contentType: contentTypeFor(extensionOf(asset.fileName)),
-		});
-		// Saved right away so a failure further on does not upload this file again.
-		deps.data.assetCache[cacheKey] = publicId;
-		await deps.saveData();
+async function prepareUploads(deps: PublishDeps, assets: AssetRef[]) {
+	const uploads: PendingUpload[] = [];
+	const urls = new Map<string, string>();
+	for (const asset of assets) {
+		const bytes = await deps.note.readAsset(asset.vaultPath);
+		checkAssetSize(asset, bytes.byteLength);
+		const sha256 = await deps.sha256(bytes);
+		const cached = deps.data.assetCache[assetCacheKey(asset.vaultPath, sha256)];
+		if (cached === undefined) uploads.push({ asset, size: bytes.byteLength, sha256 });
+		else urls.set(asset.placeholder, cached);
 	}
-	return { asset, publicId, cacheKey };
+	return { uploads, urls };
+}
+
+async function uploadPending(deps: PublishDeps, pending: PendingUpload): Promise<string> {
+	const { asset, sha256 } = pending;
+	// Keep only metadata across the dialog so multiple large files are not held in memory on mobile.
+	const bytes = await deps.note.readAsset(asset.vaultPath);
+	if (await deps.sha256(bytes) !== sha256) throw new PublishError('error.convertFailed');
+	const url = await uploadPublicFile(deps.client, deps.transport, {
+		fileName: asset.fileName,
+		bytes,
+		contentType: contentTypeFor(extensionOf(asset.fileName)),
+	});
+	// Save right away so a failure further on does not upload this file again.
+	deps.data.assetCache[assetCacheKey(asset.vaultPath, sha256)] = url;
+	await deps.saveData();
+	return url;
 }
 
 function convertOrFail(input: ConvertInput): ConvertResult {
@@ -145,14 +157,18 @@ function convertOrFail(input: ConvertInput): ConvertResult {
 	}
 }
 
+function checkAssetSize(asset: AssetRef, size: number): void {
+	if (size > MAX_UPLOAD_BYTES) {
+		throw new PublishError('error.fileTooLargeLocal', { name: asset.fileName });
+	}
+}
+
 function checkLimits(deps: PublishDeps, converted: ConvertResult): void {
 	if (new TextEncoder().encode(converted.markdown).byteLength > MAX_MARKDOWN_BYTES) {
 		throw new PublishError('error.noteTooLarge');
 	}
 	for (const asset of converted.assets) {
-		if (deps.note.assetSize(asset.vaultPath) > MAX_UPLOAD_BYTES) {
-			throw new PublishError('error.fileTooLargeLocal', { name: asset.fileName });
-		}
+		checkAssetSize(asset, deps.note.assetSize(asset.vaultPath));
 	}
 }
 
@@ -191,32 +207,23 @@ async function bindAndCreate(deps: PublishDeps): Promise<{ id: string; detail: P
 	}
 }
 
-function attemptSave(run: Run): Promise<PageDetail> {
-	return saveDraft(run.deps.client, run.id, {
-		markdown: run.converted.markdown,
-		title: run.converted.title,
-		draftVersion: run.draftVersion,
-		assets: run.prepared.map((p) => ({ path: p.asset.placeholder, publicId: p.publicId })),
-	});
+async function boundPageUrl(deps: PublishDeps): Promise<string | null> {
+	const id = deps.note.binding().pageId;
+	if (id === null) return null;
+	try {
+		return (await getPage(deps.client, id)).publicUrl;
+	} catch (error) {
+		if (error instanceof HubError && error.status === 404) return null;
+		throw error;
+	}
 }
 
-/** Uploads again every asset the server named; throws `error` when it names anything else. */
-async function reuploadUnavailable(run: Run, error: HubError): Promise<void> {
-	const paths = detailsOf(error).paths;
-	if (!Array.isArray(paths) || paths.length === 0) throw error;
-	const indexes = new Set<number>();
-	for (const path of paths) {
-		if (typeof path !== 'string') throw error;
-		const index = run.prepared.findIndex((p) => p.asset.placeholder === path);
-		if (index < 0) throw error;
-		indexes.add(index);
-	}
-	for (const index of indexes) {
-		const stale = run.prepared[index];
-		if (!stale) continue;
-		delete run.deps.data.assetCache[stale.cacheKey];
-		run.prepared[index] = await prepareAsset(run.deps, stale.asset);
-	}
+function attemptSave(run: Run): Promise<PageDetail> {
+	return saveDraft(run.deps.client, run.id, {
+		markdown: run.markdown,
+		title: run.title,
+		draftVersion: run.draftVersion,
+	});
 }
 
 /** Asks before overwriting `remoteVersion` unless the user already agreed to exactly that version. */
@@ -227,7 +234,7 @@ async function approveRemoteVersion(run: Run, remoteVersion: number): Promise<bo
 	return true;
 }
 
-/** Saves the draft, recovering once from a version conflict or missing assets; null when the user cancels. */
+/** Saves the draft, recovering once from a version conflict; null when the user cancels. */
 async function saveDraftStep(run: Run): Promise<PageDetail | null> {
 	const { deps } = run;
 	deps.ui.progress('progress.saving');
@@ -235,16 +242,11 @@ async function saveDraftStep(run: Run): Promise<PageDetail | null> {
 	try {
 		saved = await attemptSave(run);
 	} catch (error) {
-		if (hasCode(error, 'PAGE_ASSET_UNAVAILABLE')) {
-			await reuploadUnavailable(run, error);
-		} else if (hasCode(error, 'PAGE_DRAFT_CONFLICT')) {
-			const serverVersion = detailsOf(error).draftVersion;
-			if (typeof serverVersion !== 'number') throw error;
-			if (!(await approveRemoteVersion(run, serverVersion))) return null;
-			run.draftVersion = serverVersion;
-		} else {
-			throw error;
-		}
+		if (!hasCode(error, 'PAGE_DRAFT_CONFLICT')) throw error;
+		const serverVersion = detailsOf(error).draftVersion;
+		if (typeof serverVersion !== 'number') throw error;
+		if (!(await approveRemoteVersion(run, serverVersion))) return null;
+		run.draftVersion = serverVersion;
 		saved = await attemptSave(run);
 	}
 	run.draftVersion = saved.draftVersion;
@@ -260,49 +262,42 @@ export async function publishNote(deps: PublishDeps): Promise<PublishOutcome> {
 
 	ui.progress('progress.converting');
 	const input = await note.read();
-	const nonce = deps.newId().replace(/-/g, '').slice(0, 16).toLowerCase();
+	const nonce = deps.nonce();
 	const converted = convertOrFail({ ...input, nonce });
 	checkLimits(deps, converted);
+
+	const { uploads, urls } = await prepareUploads(deps, converted.assets);
+	const summary: PublishSummary = {
+		title: converted.title,
+		url: await boundPageUrl(deps),
+		uploads: uploads.map(({ asset, size }) => ({ fileName: asset.fileName, size })),
+		degradations: converted.degradations,
+	};
+	if (!(await ui.confirmPublish(summary))) return CANCELLED;
 
 	const bound = await bindAndCreate(deps);
 	if (!bound) return CANCELLED;
 	const { id, detail } = bound;
 
-	const run: Run = { deps, id, converted, prepared: [], draftVersion: detail.draftVersion, approvedRemoteVersion: null };
+	const run: Run = {
+		deps, id, title: converted.title, markdown: converted.markdown,
+		draftVersion: detail.draftVersion, approvedRemoteVersion: null,
+	};
 	const recorded = data.pages[id];
 	if (recorded && recorded.draftVersion !== detail.draftVersion) {
 		if (!(await approveRemoteVersion(run, detail.draftVersion))) return CANCELLED;
 	}
 
-	for (const [index, asset] of converted.assets.entries()) {
-		ui.progress('progress.uploading', { current: index + 1, total: converted.assets.length });
-		run.prepared.push(await prepareAsset(deps, asset));
+	for (const [index, upload] of uploads.entries()) {
+		ui.progress('progress.uploading', { current: index + 1, total: uploads.length });
+		urls.set(upload.asset.placeholder, await uploadPending(deps, upload));
 	}
+	run.markdown = replacePlaceholders(converted.markdown, urls);
+	if (findPlaceholders(run.markdown, nonce).length > 0) throw new PublishError('error.convertFailed');
 
-	// Every round saves again, preflights again and asks again: a confirmation is only valid for what the user saw.
 	for (let round = 0; ; round++) {
 		const saved = await saveDraftStep(run);
 		if (!saved) return CANCELLED;
-		const preflight = await preflightPage(client, id);
-		if (preflight.draftVersion !== saved.draftVersion) {
-			// The page was edited elsewhere between the save and the preflight: what the dialog would
-			// describe is not what this device saved, and publishing would make that other draft public.
-			if (round >= CONFIRMATION_ROUNDS) {
-				throw new HubError('http', 409, 'PAGE_DRAFT_CONFLICT', 'Draft changed on the server', { draftVersion: preflight.draftVersion });
-			}
-			if (!(await approveRemoteVersion(run, preflight.draftVersion))) return CANCELLED;
-			run.draftVersion = preflight.draftVersion;
-			continue;
-		}
-		const summary: PublishSummary = {
-			title: converted.title,
-			// The page's own address; the note's `picgo-url` can belong to the other environment.
-			url: saved.publicUrl,
-			privateAssets: preflight.privateAssets,
-			degradations: converted.degradations,
-		};
-		if (!(await ui.confirmPublish(summary))) return CANCELLED;
-
 		ui.progress('progress.publishing');
 		const key = deps.newId();
 		let result: PagePublishResult;
@@ -310,17 +305,16 @@ export async function publishNote(deps: PublishDeps): Promise<PublishOutcome> {
 			result = await withNetworkRetry(() =>
 				publishPage(client, id, {
 					key,
-					publicationVersion: preflight.publicationVersion,
-					draftVersion: preflight.draftVersion,
-					confirmation: preflight.confirmation,
+					publicationVersion: saved.publicationVersion,
+					draftVersion: saved.draftVersion,
 				}),
 			);
 		} catch (error) {
-			if (hasCode(error, 'PAGE_CONFIRMATION_REQUIRED', 'PAGE_PUBLICATION_CONFLICT') && round < CONFIRMATION_ROUNDS) continue;
+			if (hasCode(error, 'PAGE_PUBLICATION_CONFLICT') && round < PUBLICATION_CONFLICT_RETRIES) continue;
 			throw error;
 		}
 
-		data.pages[id] = { draftVersion: preflight.draftVersion, publicationVersion: result.publicationVersion };
+		data.pages[id] = { draftVersion: saved.draftVersion, publicationVersion: result.publicationVersion };
 		await deps.saveData();
 		if (result.publicUrl === null) throw new PublishError('error.noPublicUrl');
 		await note.setUrl(result.publicUrl);

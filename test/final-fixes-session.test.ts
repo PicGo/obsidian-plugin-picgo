@@ -2,13 +2,12 @@ import { describe, expect, it, vi } from 'vitest';
 import { HubClient } from '../src/api/client';
 import { describeError, HubError } from '../src/api/errors';
 import type { HttpResponse, Transport } from '../src/api/transport';
-import { uploadPrivateFile } from '../src/api/uploads';
+import { uploadPublicFile } from '../src/api/uploads';
 import { SessionGeneration } from '../src/auth/generation';
 import { LoginFlow, type LoginDeps, type PendingLogin } from '../src/auth/login';
 import { isResumableManualLogin } from '../src/auth/pending';
 import { signOutOnce } from '../src/auth/sign-out';
 import { setLocale } from '../src/i18n';
-import { describeAffectedPages } from '../src/publish/affected';
 import { httpUrlOrNull } from '../src/publish/binding';
 import { DEFAULT_DATA, switchEnvironment, type PluginData } from '../src/publish/state';
 import { toUserError } from '../src/publish/user-error';
@@ -270,7 +269,7 @@ describe('C5 presigned headers', () => {
 			sent.push(request.method);
 			const body = {
 				success: true,
-				data: { objectKey: 'k', publicId: 'u', uploadUrl: 'https://r2.example/put', method: 'PUT', headers },
+				objectKey: 'k', publicId: 'u', uploadUrl: 'https://r2.example/put', url: 'https://m.example/a.png', method: 'PUT', headers,
 			};
 			return Promise.resolve({ status: 200, text: JSON.stringify(body), json: body });
 		};
@@ -281,7 +280,7 @@ describe('C5 presigned headers', () => {
 			getToken: () => 'tok',
 			onUnauthorized: () => undefined,
 		});
-		return { sent, run: () => uploadPrivateFile(client, transport, { fileName: 'a.png', bytes: new ArrayBuffer(1), contentType: null }) };
+		return { sent, run: () => uploadPublicFile(client, transport, { fileName: 'a.png', bytes: new ArrayBuffer(1), contentType: null }) };
 	}
 
 	it.each(['Authorization', 'authorization', 'X-PicGo-Client', 'x-picgo-client'])('rejects a presign that sets %s and sends no PUT', async (name) => {
@@ -297,41 +296,6 @@ describe('C6 page link', () => {
 		expect(httpUrlOrNull('http://localhost:8787/x')).toBe('http://localhost:8787/x');
 		for (const bad of ['javascript:alert(1)', 'file:///etc/passwd', 'obsidian://open', 'mailto:a@b.c', 'not a url', '']) {
 			expect(httpUrlOrNull(bad)).toBeNull();
-		}
-	});
-});
-
-describe('C7 affected pages', () => {
-	const file = (affectedPageCount: number, titles: string[]) => ({
-		publicId: 'p',
-		fileName: 'a.png',
-		affectedPageCount,
-		affectedPages: titles.map((title, i) => ({ id: String(i), title })),
-	});
-
-	it('shows the count, the example titles and how many more there are', () => {
-		expect(describeAffectedPages(file(24, ['A', 'B']))).toEqual([
-			'Pages using this file: 24',
-			'Examples: A, B',
-			'and 22 more',
-		]);
-	});
-
-	it('does not add "more" when every page is listed', () => {
-		expect(describeAffectedPages(file(2, ['A', 'B']))).toEqual(['Pages using this file: 2', 'Examples: A, B']);
-	});
-
-	it('shows only the count when no titles came back, and nothing for an unused file', () => {
-		expect(describeAffectedPages(file(3, []))).toEqual(['Pages using this file: 3']);
-		expect(describeAffectedPages(file(0, []))).toEqual([]);
-	});
-
-	it('is localized', () => {
-		setLocale('zh');
-		try {
-			expect(describeAffectedPages(file(5, ['A']))).toEqual(['使用此文件的页面数：5', '示例：A', '另有 4 个']);
-		} finally {
-			setLocale('en');
 		}
 	});
 });

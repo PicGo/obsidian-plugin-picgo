@@ -8,6 +8,7 @@ import { DEFAULT_DATA, type PluginData } from '../src/publish/state';
 
 export const API = 'https://api.picgo.app';
 export const NETWORK_ERROR = 'network-error';
+export const NONCE = '00000001abcd4000';
 
 export type Scripted = HttpResponse | typeof NETWORK_ERROR | ((request: HttpRequest) => HttpResponse);
 
@@ -40,6 +41,19 @@ export function pageDetail(id: string, draftVersion = 1, extra: Record<string, u
 export const createdOk = (r: HttpRequest): HttpResponse => ok(pageDetail(String(jsonBody(r).id)));
 export const draftOk = (r: HttpRequest): HttpResponse => ok(pageDetail('x', Number(jsonBody(r).draftVersion) + 1));
 
+export function presigned(index: number): HttpResponse {
+	const body = {
+		success: true,
+		objectKey: `k${index}`,
+		publicId: `pub${index}`,
+		uploadUrl: 'https://r2.example/put',
+		url: `https://m.example/pub${index}.png`,
+		method: 'PUT',
+		headers: {},
+	};
+	return { status: 200, text: JSON.stringify(body), json: body };
+}
+
 /**
  * A scripted Hub. A route's script is a list of responses consumed in order; the last one repeats.
  * Unscripted routes use happy-path defaults. Every request is appended to `events` as `http <route>`.
@@ -47,23 +61,15 @@ export const draftOk = (r: HttpRequest): HttpResponse => ok(pageDetail('x', Numb
 export function makeHub(events: string[], scripts: Record<string, Scripted[]> = {}) {
 	const sent: { route: string; request: HttpRequest }[] = [];
 	let uploads = 0;
-	// Version of the last draft the fake saved; the default preflight describes that draft.
-	let savedVersion = 1;
 	const defaults: Record<string, Scripted[]> = {
 		'GET /api/pages?limit=1': [ok({ items: [], total: 0 })],
 		'POST /api/pages': [createdOk],
 		'PUT /api/pages/:id/draft': [draftOk],
-		'POST /api/pages/:id/preflight': [() => ok({ draftVersion: savedVersion, publicationVersion: 0, confirmation: null, privateAssets: [] })],
 		'POST /api/pages/:id/publish': [ok({ id: 'x', online: true, publicUrl: 'https://p.example/x', publicationVersion: 1, cacheWindowSeconds: 60 })],
 		'POST /api/pages/:id/withdraw': [ok({ id: 'x', online: false, publicUrl: null, publicationVersion: 2 })],
 		'GET /api/pages/:id': [ok(pageDetail('x', 2, { online: true, publicationVersion: 1 }))],
-		'POST /api/upload/private/presign': [
-			() => {
-				uploads += 1;
-				return ok({ objectKey: `k${uploads}`, publicId: `pub${uploads}`, uploadUrl: 'https://r2.example/put', method: 'PUT', headers: {} });
-			},
-		],
-		'POST /api/upload/private/complete': [ok({ publicId: 'x', visibility: 'private', previewUrl: 'u' })],
+		'POST /api/upload/presign': [() => presigned(++uploads)],
+		'POST /api/album-items/complete': [ok({ item: { publicId: 'x' } })],
 		'PUT /put': [{ status: 200, text: '', json: null }],
 	};
 	const queues = new Map<string, Scripted[]>(Object.entries({ ...defaults, ...scripts }).map(([k, v]) => [k, [...v]]));
@@ -76,12 +82,7 @@ export function makeHub(events: string[], scripts: Record<string, Scripted[]> = 
 		if (!queue || queue.length === 0) throw new Error(`unscripted route: ${route}`);
 		const next = queue.length > 1 ? (queue.shift() as Scripted) : (queue[0] as Scripted);
 		if (next === NETWORK_ERROR) return Promise.reject(new Error('offline'));
-		const response = typeof next === 'function' ? next(request) : next;
-		if (route === 'PUT /api/pages/:id/draft' && response.status === 200) {
-			const saved = (response.json as { data?: { draftVersion?: unknown } } | null)?.data?.draftVersion;
-			if (typeof saved === 'number') savedVersion = saved;
-		}
-		return Promise.resolve(response);
+		return Promise.resolve(typeof next === 'function' ? next(request) : next);
 	};
 	const client = new HubClient({
 		apiOrigin: API,
@@ -189,6 +190,7 @@ export function makeHarness(options: { scripts?: Record<string, Scripted[]>; not
 			ids.push(id);
 			return id;
 		},
+		nonce: () => NONCE,
 		sha256: (bytes: ArrayBuffer) => Promise.resolve(`h${bytes.byteLength}`),
 	};
 	return { deps, events, hub, note, noteState, ui, data, saveData, ids };
