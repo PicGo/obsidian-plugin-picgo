@@ -1,25 +1,21 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { convertNote } from '../src/convert';
+import { findPlaceholders, replacePlaceholders } from '../src/convert/placeholders';
 import type { ConvertResult, LinkResolver, ResolvedFile, ResolvedNote } from '../src/convert/types';
 
 /**
- * Contract test against the real page compiler of the PicGo Hub repository. It only runs when
- * `PICGO_HUB_DIR` points at a Hub checkout with installed dependencies; there is no default path.
+ * Contract test against the real PicGo Hub page compiler. Set `PICGO_HUB_DIR`
+ * to a Hub checkout with installed dependencies to enable it.
  */
 const hubDir = process.env.PICGO_HUB_DIR;
 const compilerPath = hubDir ? join(hubDir, 'packages/shared/src/page-markdown.ts') : '';
-const hubAvailable = Boolean(hubDir) && existsSync(compilerPath);
 
-interface PageAssetReference {
-	path: string;
-	kind: string;
-}
 interface HubCompiler {
 	compilePageMarkdown(markdown: string): unknown;
-	readPageSourceAssets(markdown: string): { suggestedTitle: string; references: PageAssetReference[] };
+	readPageMarkdownMediaUrls(markdown: string): string[];
 }
 
 function file(vaultPath: string): ResolvedFile {
@@ -68,6 +64,15 @@ const resolver: LinkResolver = {
 };
 
 const kitchenSink = readFileSync(new URL('./fixtures/kitchen-sink.md', import.meta.url), 'utf8');
+const nonce = '0123456789abcdef';
+// The original HTTPS image and web links, plus the two page URLs supplied by the resolver.
+const existingUrls = [
+	'https://example.com/pic.png',
+	'https://example.com/==token==',
+	'https://example.com/path?q=1',
+	'https://picgo.app/p/published-1',
+	'https://picgo.app/p/note-2',
+];
 
 function convertKitchenSink(): ConvertResult {
 	return convertNote({
@@ -83,32 +88,34 @@ function convertKitchenSink(): ConvertResult {
 			outline: false,
 		},
 		resolver,
-		nonce: '0123456789abcdef',
+		nonce,
 	});
 }
 
-function pairs(items: { path: string; kind: string }[]): string[] {
-	return items.map((item) => `${item.kind} ${item.path}`).sort();
-}
-
-describe.skipIf(!hubAvailable)('Hub page compiler contract', () => {
+describe.skipIf(!hubDir)('Hub page compiler contract', () => {
 	let hub: HubCompiler;
 	let result: ConvertResult;
+	let mediaUrls: Map<string, string>;
+	let replacedMarkdown: string;
 
 	beforeAll(async () => {
 		// eslint-disable-next-line no-unsanitized/method -- test only; the path comes from the developer's own PICGO_HUB_DIR
 		hub = (await import(/* @vite-ignore */ pathToFileURL(compilerPath).href)) as HubCompiler;
 		result = convertKitchenSink();
+		mediaUrls = new Map(result.assets.map(({ placeholder }, index) => [placeholder, `https://media.example/${index}`]));
+		replacedMarkdown = replacePlaceholders(result.markdown, mediaUrls);
 	});
 
-	it('converts the kitchen sink note into Markdown the Hub accepts', () => {
-		expect(() => hub.compilePageMarkdown(result.markdown)).not.toThrow();
+	it('converts the kitchen sink note into Markdown the Hub accepts after URL substitution', () => {
+		expect(findPlaceholders(replacedMarkdown, nonce)).toEqual([]);
+		expect(() => hub.compilePageMarkdown(replacedMarkdown)).not.toThrow();
+		expect(hub.readPageMarkdownMediaUrls(replacedMarkdown).sort()).toEqual([...mediaUrls.values(), ...existingUrls].sort());
 	});
 
-	it('references exactly the assets the converter reports, with the same kinds', () => {
-		const { references } = hub.readPageSourceAssets(result.markdown);
-		expect(pairs(references)).toEqual(pairs(result.assets.map(({ kind, placeholder }) => ({ kind, path: placeholder }))));
-		expect(new Set(result.assets.map((asset) => asset.placeholder)).size).toBe(result.assets.length);
+	it('reads only attachment placeholders and existing HTTPS URLs before substitution', () => {
+		const placeholders = result.assets.map((asset) => asset.placeholder);
+		expect(hub.readPageMarkdownMediaUrls(result.markdown).sort()).toEqual([...placeholders, ...existingUrls].sort());
+		expect(new Set(placeholders).size).toBe(result.assets.length);
 		expect(result.assets.length).toBeGreaterThan(10);
 		expect(new Set(result.assets.map((asset) => asset.kind))).toEqual(new Set(['image', 'video', 'audio']));
 	});
@@ -152,7 +159,7 @@ describe.skipIf(!hubAvailable)('Hub page compiler contract', () => {
 	});
 
 	it('leaves no link to another protocol in the compiled document', () => {
-		const serialized = JSON.stringify(hub.compilePageMarkdown(result.markdown));
+		const serialized = JSON.stringify(hub.compilePageMarkdown(replacedMarkdown));
 		expect(serialized).not.toContain('obsidian://');
 		expect(serialized).not.toContain('mailto:');
 		// The Hub drops every non-http(s) href, so the compiled document cannot prove the converter did its job.
@@ -165,7 +172,7 @@ describe.skipIf(!hubAvailable)('Hub page compiler contract', () => {
 	});
 
 	it('shows the Hub the same page options and keeps code untouched', () => {
-		const document = hub.compilePageMarkdown(result.markdown) as {
+		const document = hub.compilePageMarkdown(replacedMarkdown) as {
 			lang?: string;
 			template?: string;
 			font?: string;

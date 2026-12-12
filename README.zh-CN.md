@@ -9,8 +9,8 @@
 ## 功能
 
 - 把当前笔记（嵌入、Callout、Wiki 链接）转换成 PicGo Cloud 能渲染的 Markdown。
-- 把笔记引用的图片、视频和音频以**私有**文件上传。
-- 先告诉你哪些文件会被公开，确认后再发布页面并复制链接。
+- 在确认前列出需要上传的文件。上传到 PicGo Cloud 后，任何拿到文件链接的人都可以打开。
+- 发布页面并复制链接。
 - 之后可以在同一篇笔记里更新或撤回页面。
 
 ## 安装
@@ -36,13 +36,9 @@
 
 ## 确认之前会发生什么
 
-为了让确认框准确显示哪些内容会被公开，发布流程在确认框出现**之前**会先做这些事：
+确认之前，插件会在本地转换笔记，并检查引用的图片、视频和音频中哪些需要上传。插件只会发出只读请求，检查页面服务是否可用；如果笔记已绑定页面，还会查询该页面的公开链接。此时不会发送笔记内容或附件，也不会向 PicGo Cloud 或 vault 写入任何内容。如果在这个确认框中取消，插件不会发布或上传任何内容。
 
-- 在笔记的 frontmatter 中写入 `picgo-page`（同时在 PicGo Cloud 上创建页面）；
-- 把笔记引用的、尚未上传过的文件以**私有**方式上传（上传结果按路径和内容哈希缓存）；
-- 把草稿保存到你的页面。
-
-取消确认框只会阻止内容变成公开。草稿和已上传的私有文件会留在你的账号里，不需要的话请在 PicGo Cloud Portal 中删除。
+确认后，插件才会创建或复用页面、上传未缓存的文件、保存草稿并发布页面。如果发布失败，或你在后续提示中取消，已上传到 PicGo Cloud 相册的文件仍会保留，任何拿到链接的人仍然可以打开。撤回发布也不会删除这些文件。你可以在 PicGo Cloud Portal 的相册中删除它们。
 
 ## 限制
 
@@ -55,13 +51,13 @@
 - **需要账号。** 你需要一个 PicGo Cloud 账号。部分功能和更高的额度需要付费套餐。
 - **网络使用。** 在你登录或执行命令之前不会发送任何内容。之后插件只与 PicGo Cloud 通信：
   - `cloud.picgo.app`：登录页面；
-  - `api.picgo.app`：API（登录、页面、上传请求）；
+  - `api.picgo.app`：API（登录、页面，以及通过 `POST /api/upload/presign` 和 `POST /api/album-items/complete` 进行公开上传）；
   - API 为每个上传文件返回的存储地址（预签名 URL，文件直接发送到那里）。
 
   开发者可以在插件设置中切换到 staging 环境，它使用 `dev-cloud.picgo.app` 登录、`dev-api.picgo.app` 作为 API。除非在测试，请保持 PicGo Cloud。
-- **发送的内容。** 转换后的笔记正文、标题，以及笔记引用的文件。页面草稿总会带上固定的 `picgo-client: obsidian` 标记（不会写进你的笔记）。登录时，你的设备名称（默认根据平台生成，可以修改）会随令牌交换请求（`POST /api/tokens/exchange`）发送给 PicGo Cloud，并显示在 PicGo Cloud Portal 的「已登录的设备」列表中。`%%注释%%`、HTML 注释、未被引用的文件，以及页面选项（`lang`、`template`、`font`、`outline`）以外的 frontmatter 属性，都不会被发送。
-- **写入 vault 的内容。** 首次发布一篇笔记时，会在确认框出现之前把 `picgo-page` 写入该笔记的 frontmatter，这样即使取消或发布失败，下次也会更新同一个页面；页面发布成功后再写入 `picgo-url`。插件不会改动其他任何文件或键。
-- **凭据。** 登录令牌保存在 Obsidian 的安全存储（secret storage）中，而不是插件的 `data.json`，因此 vault 同步工具不会把它带到其他设备。进行中的登录和设备名称只保存在本机（Obsidian 本地存储），同样不在 `data.json` 中。`data.json` 只包含所选环境、已上传文件的缓存（vault 路径和内容哈希 → 文件 ID）以及最近看到的页面版本。
+- **发送的内容。** 确认后，插件会上传笔记引用且未缓存的文件，并发送笔记标题和转换后的 Markdown，其中包含媒体 URL。任何拿到已上传文件链接的人都可以打开该文件，即使你在上传后中止发布。页面草稿总会带上固定的 `picgo-client: obsidian` 标记（不会写进你的笔记）。登录时，你的设备名称（默认根据平台生成，可以修改）会随令牌交换请求（`POST /api/tokens/exchange`）发送给 PicGo Cloud，并显示在 PicGo Cloud Portal 的「已登录的设备」列表中。`%%注释%%`、HTML 注释和未被引用的文件不会被发送。笔记的 frontmatter 属性中，只会发送标题和页面选项（`lang`、`template`、`font`、`outline`）。
+- **写入 vault 的内容。** 首次发布时，插件会在你确认之后、创建页面之前，把 `picgo-page` 写入该笔记的 frontmatter。页面发布成功后再写入 `picgo-url`。插件不会改动其他任何文件或键。
+- **凭据。** 登录令牌保存在 Obsidian 的安全存储（secret storage）中，而不是插件的 `data.json`，因此 vault 同步工具不会把它带到其他设备。进行中的登录和设备名称只保存在本机（Obsidian 本地存储），同样不在 `data.json` 中。`data.json` 只包含所选环境、已上传文件的缓存（vault 路径和内容哈希 → 公开 HTTPS URL）以及最近看到的页面版本。包含旧私有文件 ID 的缓存条目会被丢弃。
 - **没有客户端遥测。** 插件不收集任何分析数据。PicGo Cloud 会在服务端记录请求指标，其中包括 `X-PicGo-Client` 请求头里的插件名称和版本。详见[隐私政策](https://picgo.app/privacy/)。
 
 ## 开发
@@ -76,10 +72,10 @@ pnpm lint
 pnpm test
 ```
 
-如果还想用真正的页面编译器检查转换结果，把 `PICGO_HUB_DIR` 指向一个已安装依赖的 PicGo Hub 仓库（否则该测试会被跳过）：
+如果还想用真正的页面编译器检查转换结果，把 `PICGO_HUB_DIR` 指向包含 URL 媒体编译器且已安装依赖的 PicGo Hub 仓库。如果未设置该变量，这些测试会被跳过：
 
 ```bash
-PICGO_HUB_DIR=$HOME/Project/picgo-hub pnpm test test/hub-contract.test.ts
+PICGO_HUB_DIR=$HOME/Project/picgo-hub timeout 180 pnpm vitest run test/hub-contract.test.ts
 ```
 
 手动测试构建时，把 `main.js` 和 `manifest.json` 复制到 `<Vault>/.obsidian/plugins/picgo/`。

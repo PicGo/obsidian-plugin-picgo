@@ -9,8 +9,8 @@ Publish Obsidian notes as web pages with [PicGo Cloud](https://cloud.picgo.app).
 ## What it does
 
 - Converts the current note (embeds, callouts, wikilinks) into Markdown that PicGo Cloud can render.
-- Uploads the images, video and audio the note references as **private** files.
-- Shows you which files will become public, then publishes the page and copies its link.
+- Shows which files need uploading before you confirm. Once uploaded to PicGo Cloud, anyone with the file link can open them.
+- Publishes the page and copies its link.
 - Lets you update or withdraw the page later from the same note.
 
 ## Install
@@ -36,13 +36,9 @@ Run these from the command palette; they apply to the current note.
 
 ## What happens before you confirm
 
-Publishing does some work **before** the confirmation dialog appears, so that the dialog can show exactly what would become public:
+Before you confirm, the plugin converts the note locally and checks which referenced images, videos and audio files need uploading. It only makes read-only requests to check whether the pages service is available and, if the note is already linked to a page, to look up its public URL. No note content or attachments are sent, and nothing is written to PicGo Cloud or your vault. If you cancel this dialog, nothing is published or uploaded.
 
-- `picgo-page` is written to the note's frontmatter (and the page is created on PicGo Cloud);
-- the files the note references that are not already uploaded are uploaded as **private** files (uploads are cached by path and content hash);
-- the draft is saved to your page.
-
-Cancelling the dialog only prevents anything from becoming public. The draft and the private uploads stay on your account; delete them in the PicGo Cloud portal if you do not want them.
+Only after you confirm does the plugin create or reuse the page, upload files that are not already cached, save the draft and publish the page. Files already uploaded to your PicGo Cloud album stay there and remain accessible to anyone with their links if publishing fails or you cancel at a later prompt. Withdrawing the page does not remove the files either. You can delete them from your album in the PicGo Cloud portal.
 
 ## Limitations
 
@@ -55,13 +51,13 @@ Cancelling the dialog only prevents anything from becoming public. The draft and
 - **Account required.** You need a PicGo Cloud account. Some features and higher limits require a paid plan.
 - **Network use.** Nothing is sent until you sign in or run a command. After that the plugin talks only to PicGo Cloud:
   - `cloud.picgo.app` for the sign-in page;
-  - `api.picgo.app` for the API (sign-in, pages, upload requests);
+  - `api.picgo.app` for the API (sign-in, pages, and public uploads via `POST /api/upload/presign` and `POST /api/album-items/complete`);
   - the storage address the API returns for each file you upload (a pre-signed URL; the file is sent there directly).
 
   Developers can switch to a staging environment in the plugin settings; it uses `dev-cloud.picgo.app` for sign-in and `dev-api.picgo.app` for the API. Leave it on PicGo Cloud unless you are testing.
-- **What is sent.** The converted note body, its title and the files it references. The page draft always carries a fixed `picgo-client: obsidian` marker (it is not written to your note). When you sign in, your device name (by default generated from the platform, and you can change it) is sent to PicGo Cloud with the token exchange (`POST /api/tokens/exchange`) and shown in the list of signed-in devices in the PicGo Cloud portal. `%%comments%%`, HTML comments, unreferenced files and frontmatter properties other than the page options (`lang`, `template`, `font`, `outline`) are never sent.
-- **What is written to your vault.** `picgo-page` is written to the note's frontmatter when you first publish the note, before the confirmation dialog, so a cancelled or failed publish updates the same page next time; `picgo-url` is added after the page is published. It does not touch any other file or key.
-- **Credentials.** Your sign-in token is stored with Obsidian's secret storage, not in the plugin's `data.json`, so vault sync tools do not carry it to other devices. A sign-in in progress and the device name are kept on this device only (Obsidian local storage), also outside `data.json`. `data.json` holds only the environment, a cache of uploaded files (vault path and content hash → file ID) and the last page versions seen.
+- **What is sent.** After you confirm, the plugin uploads the referenced files that are not already cached and sends the note title and converted Markdown, which contains the media URLs. Anyone with the link to an uploaded file can open it, even if you stop publishing after upload. The page draft always carries a fixed `picgo-client: obsidian` marker (it is not written to your note). When you sign in, your device name (by default generated from the platform, and you can change it) is sent to PicGo Cloud with the token exchange (`POST /api/tokens/exchange`) and shown in the list of signed-in devices in the PicGo Cloud portal. `%%comments%%`, HTML comments and unreferenced files are not sent. The only frontmatter properties from the note that are sent are the title and page options (`lang`, `template`, `font`, `outline`).
+- **What is written to your vault.** After you confirm the first publication, `picgo-page` is written to the note's frontmatter before the page is created. `picgo-url` is added after the page is published. The plugin does not touch any other file or key.
+- **Credentials.** Your sign-in token is stored with Obsidian's secret storage, not in the plugin's `data.json`, so vault sync tools do not carry it to other devices. A sign-in in progress and the device name are kept on this device only (Obsidian local storage), also outside `data.json`. `data.json` holds only the environment, a cache of uploaded files (vault path and content hash → public HTTPS URL) and the last page versions seen. Old cache entries containing private file IDs are discarded.
 - **No client-side telemetry.** The plugin collects no analytics. PicGo Cloud records server-side request metrics, including the plugin name and version sent in the `X-PicGo-Client` header. See the [privacy policy](https://picgo.app/privacy/).
 
 ## Development
@@ -76,10 +72,10 @@ pnpm lint
 pnpm test
 ```
 
-To also check converted notes against the real page compiler, point `PICGO_HUB_DIR` at a PicGo Hub checkout with dependencies installed (the test is skipped otherwise):
+To also check converted notes against the real page compiler, point `PICGO_HUB_DIR` at a PicGo Hub checkout with the URL media compiler and its dependencies installed. If the variable is unset, these tests are skipped:
 
 ```bash
-PICGO_HUB_DIR=$HOME/Project/picgo-hub pnpm test test/hub-contract.test.ts
+PICGO_HUB_DIR=$HOME/Project/picgo-hub timeout 180 pnpm vitest run test/hub-contract.test.ts
 ```
 
 For a manual test build, copy `main.js` and `manifest.json` to `<Vault>/.obsidian/plugins/picgo/`.
