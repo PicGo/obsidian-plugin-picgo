@@ -106,7 +106,7 @@ export class ModalPublishUi implements PublishUi {
 				paragraph(el, `${t('confirm.link')}: ${summary.url ?? t('confirm.linkAfterPublish')}`);
 				if (uploads.length > 0) {
 					el.createEl('h4', { text: t('confirm.uploadsHeading') });
-					list(el, uploads.map((file) => file.fileName));
+					list(el, uploads.map((file) => file.vaultPath));
 					paragraph(el, t('confirm.uploadsNote'));
 				}
 				if (degradations.length > 0) {

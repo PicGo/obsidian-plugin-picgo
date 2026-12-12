@@ -111,7 +111,7 @@ describe('publishNote', () => {
 		expect(h.ui.confirmPublish.mock.calls[0]?.[0]).toEqual({
 			url: 'https://detail.example/p',
 			title: 'n',
-			uploads: [{ fileName: 'a.png', size: 3 }],
+			uploads: [{ vaultPath: 'a.png', fileName: 'a.png', size: 3 }],
 			degradations: { commentRemoved: 1 },
 		});
 	});
@@ -132,7 +132,7 @@ describe('publishNote', () => {
 		});
 		h.ui.confirmPublish.mockResolvedValue(false);
 		await publishNote(h.deps);
-		expect(h.ui.confirmPublish.mock.calls[0]?.[0].uploads).toEqual([{ fileName: 'b.png', size: 4 }]);
+		expect(h.ui.confirmPublish.mock.calls[0]?.[0].uploads).toEqual([{ vaultPath: 'b.png', fileName: 'b.png', size: 4 }]);
 	});
 
 	it('uploads, replaces and saves https urls', async () => {
@@ -161,6 +161,19 @@ describe('publishNote', () => {
 		expect(bodies(h, DRAFT)[0]?.markdown).toBe(
 			`---\npicgo-client: obsidian\n---\n![x.png](${A_URL})\n![x.png](${A_URL})\n![x.png](https://m.example/pub2.png)\n`,
 		);
+	});
+
+	it('includes distinct vault paths for same-named files in the upload summary', async () => {
+		const h = makeHarness({ note: {
+			text: '![[dir1/x.png]]\n![[dir2/x.png]]\n',
+			files: { 'dir1/x.png': 3, 'dir2/x.png': 3 },
+		} });
+		h.ui.confirmPublish.mockResolvedValue(false);
+		await publishNote(h.deps);
+		expect(h.ui.confirmPublish.mock.calls[0]?.[0].uploads).toEqual([
+			{ vaultPath: 'dir1/x.png', fileName: 'x.png', size: 3 },
+			{ vaultPath: 'dir2/x.png', fileName: 'x.png', size: 3 },
+		]);
 	});
 
 	it('unreplaced placeholder never reaches the server', async () => {

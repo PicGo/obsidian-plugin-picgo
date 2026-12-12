@@ -23,7 +23,7 @@ import { assetCacheKey, type PluginData } from './state';
 export interface PublishSummary {
 	title: string;
 	url: string | null;
-	uploads: { fileName: string; size: number }[];
+	uploads: { vaultPath: string; fileName: string; size: number }[];
 	degradations: ConvertResult['degradations'];
 }
 
@@ -270,7 +270,7 @@ export async function publishNote(deps: PublishDeps): Promise<PublishOutcome> {
 	const summary: PublishSummary = {
 		title: converted.title,
 		url: await boundPageUrl(deps),
-		uploads: uploads.map(({ asset, size }) => ({ fileName: asset.fileName, size })),
+		uploads: uploads.map(({ asset, size }) => ({ vaultPath: asset.vaultPath, fileName: asset.fileName, size })),
 		degradations: converted.degradations,
 	};
 	if (!(await ui.confirmPublish(summary))) return CANCELLED;

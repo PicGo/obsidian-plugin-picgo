@@ -38,7 +38,7 @@ Run these from the command palette; they apply to the current note.
 
 Before you confirm, the plugin converts the note locally and checks which referenced images, videos and audio files need uploading. It only makes read-only requests to check whether the pages service is available and, if the note is already linked to a page, to look up its public URL. No note content or attachments are sent, and nothing is written to PicGo Cloud or your vault. If you cancel this dialog, nothing is published or uploaded.
 
-Only after you confirm does the plugin create or reuse the page, upload files that are not already cached, save the draft and publish the page. Files already uploaded to your PicGo Cloud album stay there and remain accessible to anyone with their links if publishing fails or you cancel at a later prompt. Withdrawing the page does not remove the files either. You can delete them from your album in the PicGo Cloud portal.
+Only after you confirm does the plugin create or reuse the page, upload files that are not already cached, save the draft and publish the page. Files already uploaded to your PicGo Cloud album stay there and remain accessible to anyone with their links if publishing fails or you cancel at a later prompt. Withdrawing the page does not remove the files either. You can delete them from your album in the PicGo Cloud portal. If an online page still references a file, withdraw the page or remove the reference before deleting the file.
 
 After deleting uploaded files from the album, use **Clear upload cache** in the PicGo plugin settings before publishing again.
 
