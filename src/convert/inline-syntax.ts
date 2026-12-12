@@ -48,6 +48,8 @@ export interface InlineTarget {
 	target: string;
 	/** Everything between the parentheses. */
 	inner: string;
+	/** Bounds of the title text, excluding its delimiters, if present. */
+	titleRange?: [start: number, end: number];
 	/** Index after the closing parenthesis. */
 	end: number;
 }
@@ -91,16 +93,18 @@ export function parseInlineTarget(line: string, openParen: number): InlineTarget
 
 	const afterTarget = skipBlanks(line, i);
 	const quote = line[afterTarget];
+	let titleRange: InlineTarget['titleRange'];
 	if (afterTarget > i && (quote === '"' || quote === "'" || quote === '(')) {
 		const closer = quote === '(' ? ')' : quote;
 		const titleEnd = line.indexOf(closer, afterTarget + 1);
 		if (titleEnd === -1) return null;
+		titleRange = [afterTarget + 1, titleEnd];
 		i = skipBlanks(line, titleEnd + 1);
 	} else {
 		i = afterTarget;
 	}
 	if (line[i] !== ')') return null;
-	return { target, inner: line.slice(openParen + 1, i), end: i + 1 };
+	return { target, inner: line.slice(openParen + 1, i), titleRange, end: i + 1 };
 }
 
 /**

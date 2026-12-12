@@ -57,6 +57,18 @@ describe('convertNote placeholders', () => {
 		expect(r.assets).toEqual([]);
 	});
 
+	it('strips Obsidian comments from HTTPS image titles with backticks', () => {
+		const r = run('![图](https://e.example/a.png "示例 `命令 %%仅自己可见%%`")\n');
+		expect(r.markdown).not.toContain('仅自己可见');
+		expect(r.markdown).toContain('![图](https://e.example/a.png "示例 `命令 `")');
+	});
+
+	it('strips HTML comments from HTTPS image titles with backticks', () => {
+		const r = run('![图](https://e.example/a.png "示例 `命令 <!-- 仅自己可见 -->`")\n');
+		expect(r.markdown).not.toContain('仅自己可见');
+		expect(r.markdown).toContain('![图](https://e.example/a.png "示例 `命令 `")');
+	});
+
 	it('external http images are kept as links without an externalImage degradation', () => {
 		const r = run('![x|200](http://e.example/x.png)\n');
 		expect(r.markdown).toContain('\n[x](http://e.example/x.png)\n');

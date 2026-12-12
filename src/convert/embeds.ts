@@ -1,6 +1,6 @@
 import type { AssetRegistry } from './assets';
 import type { StepContext, TextStep } from './cleanup';
-import { bracketPairs, decodePath, isEscapedAt, normalizeLabel, parseInlineTarget, unescapePipes } from './inline-syntax';
+import { bracketPairs, decodePath, isEscapedAt, normalizeLabel, parseInlineTarget, unescapePipes, type InlineTarget } from './inline-syntax';
 import { assetKind } from './media-types';
 import type { DegradationKind, LinkResolver, ResolvedFile } from './types';
 
@@ -10,6 +10,7 @@ export interface EmbedContext {
 	count(kind: DegradationKind): void;
 	/** Hides generated Markdown from later steps. Without it the text is returned as is. */
 	stash?(text: string): string;
+	mapStashed?: StepContext['mapStashed'];
 	/** Link reference definitions of the note (normalized label -> target as typed), for `![alt][ref]`. */
 	references?: ReadonlyMap<string, string>;
 }
@@ -92,15 +93,31 @@ function convertWikiEmbed(inner: string, ctx: EmbedContext, stash: (text: string
 	return describeFile(file, options.some((part) => SIZE.test(part.trim())), () => `[[${inner}]]`, ctx, stash);
 }
 
+function stripImageTitleComments(title: string, ctx: EmbedContext): string {
+	return title.replace(/%%[\s\S]*?(?:%%|$)|<!--[\s\S]*?(?:-->|$)/g, () => {
+		ctx.count('commentRemoved');
+		return '';
+	});
+}
+
 function convertImageEmbed(
-	alt: string,
-	rawTarget: string,
-	original: string,
+	match: EmbedMatch,
+	line: string,
 	ctx: EmbedContext,
 	stash: (text: string) => string,
 ): Outcome {
+	const rawTarget = match.target ?? '';
+	const alt = match.alt ?? '';
 	const target = rawTarget.startsWith('<') ? rawTarget.slice(1, -1).trim() : rawTarget;
-	if (HTTPS_URL.test(target)) return { text: stash(original), media: false };
+	if (HTTPS_URL.test(target)) {
+		if (!match.titleRange) return { text: stash(line.slice(match.start, match.end)), media: false };
+		const [start, end] = match.titleRange;
+		const title = line.slice(start, end);
+		const stripComments = (restored: string) => stripImageTitleComments(restored, ctx);
+		// Restore the whole title as one unit: a comment can cross the code spans stashed inside it.
+		const cleaned = ctx.stash && ctx.mapStashed ? ctx.mapStashed(ctx.stash(title), stripComments) : stripComments(title);
+		return { text: stash(line.slice(match.start, start) + cleaned + line.slice(end, match.end)), media: false };
+	}
 
 	const altParts = alt.split('|');
 	if (HTTP_URL.test(target)) {
@@ -128,6 +145,7 @@ interface EmbedMatch {
 	/** Markdown image: alt text and the target as typed (without title). */
 	alt?: string;
 	target?: string;
+	titleRange?: InlineTarget['titleRange'];
 }
 
 /** Wraps a target from a reference definition so it can stand inside `( )`; null when it cannot. */
@@ -160,7 +178,7 @@ function findEmbeds(line: string, references: ReadonlyMap<string, string>): Embe
 					if (after === '(') {
 						const parsed = parseInlineTarget(line, close + 1);
 						if (parsed) {
-							matches.push({ start: from, end: parsed.end, alt, target: parsed.target });
+							matches.push({ start: from, end: parsed.end, alt, target: parsed.target, titleRange: parsed.titleRange });
 							next = parsed.end;
 						}
 					} else {
@@ -191,7 +209,7 @@ function findEmbeds(line: string, references: ReadonlyMap<string, string>): Embe
 
 function convertMatch(match: EmbedMatch, line: string, ctx: EmbedContext, stash: (text: string) => string): Outcome {
 	if (match.wiki !== undefined) return convertWikiEmbed(match.wiki, ctx, stash);
-	return convertImageEmbed(match.alt ?? '', match.target ?? '', line.slice(match.start, match.end), ctx, stash);
+	return convertImageEmbed(match, line, ctx, stash);
 }
 
 /**
