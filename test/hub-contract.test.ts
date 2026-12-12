@@ -13,8 +13,15 @@ import type { ConvertResult, LinkResolver, ResolvedFile, ResolvedNote } from '..
 const hubDir = process.env.PICGO_HUB_DIR;
 const compilerPath = hubDir ? join(hubDir, 'packages/shared/src/page-markdown.ts') : '';
 
+interface HubDocument {
+	nodes: unknown[];
+	lang?: string;
+	template?: string;
+	font?: string;
+	hideOutline?: boolean;
+}
 interface HubCompiler {
-	compilePageMarkdown(markdown: string): unknown;
+	compilePageMarkdown(markdown: string): HubDocument;
 	readPageMarkdownMediaUrls(markdown: string): string[];
 }
 
@@ -102,19 +109,34 @@ describe.skipIf(!hubDir)('Hub page compiler contract', () => {
 		// eslint-disable-next-line no-unsanitized/method -- test only; the path comes from the developer's own PICGO_HUB_DIR
 		hub = (await import(/* @vite-ignore */ pathToFileURL(compilerPath).href)) as HubCompiler;
 		result = convertKitchenSink();
-		mediaUrls = new Map(result.assets.map(({ placeholder }, index) => [placeholder, `https://media.example/${index}`]));
+		mediaUrls = new Map(result.assets.map(({ placeholder, fileName }, index) => [
+			placeholder,
+			`https://media.example/${index}.${file(fileName).extension}`,
+		]));
 		replacedMarkdown = replacePlaceholders(result.markdown, mediaUrls);
 	});
 
 	it('converts the kitchen sink note into Markdown the Hub accepts after URL substitution', () => {
 		expect(findPlaceholders(replacedMarkdown, nonce)).toEqual([]);
-		expect(() => hub.compilePageMarkdown(replacedMarkdown)).not.toThrow();
+		const { nodes } = hub.compilePageMarkdown(replacedMarkdown);
 		expect(hub.readPageMarkdownMediaUrls(replacedMarkdown).sort()).toEqual([...mediaUrls.values(), ...existingUrls].sort());
+		for (const { placeholder, kind, vaultPath } of result.assets) {
+			expect(nodes, vaultPath).toContainEqual(expect.objectContaining({
+				type: 'media', kind, src: mediaUrls.get(placeholder),
+			}));
+		}
 	});
 
 	it('reads only attachment placeholders and existing HTTPS URLs before substitution', () => {
+		const localImagePath = './contract-local.png';
+		// Bypass the converter so the Hub sees a real relative image target.
+		const markdown = `${result.markdown}\n\n![local probe](${localImagePath})\n`;
+		const { nodes } = hub.compilePageMarkdown(markdown);
+		expect(nodes).not.toContainEqual(expect.objectContaining({ type: 'media', src: localImagePath }));
+		expect(nodes).toContainEqual(expect.objectContaining({ type: 'text', value: 'local probe' }));
+
 		const placeholders = result.assets.map((asset) => asset.placeholder);
-		expect(hub.readPageMarkdownMediaUrls(result.markdown).sort()).toEqual([...placeholders, ...existingUrls].sort());
+		expect(hub.readPageMarkdownMediaUrls(markdown).sort()).toEqual([...placeholders, ...existingUrls].sort());
 		expect(new Set(placeholders).size).toBe(result.assets.length);
 		expect(result.assets.length).toBeGreaterThan(10);
 		expect(new Set(result.assets.map((asset) => asset.kind))).toEqual(new Set(['image', 'video', 'audio']));
@@ -172,12 +194,7 @@ describe.skipIf(!hubDir)('Hub page compiler contract', () => {
 	});
 
 	it('shows the Hub the same page options and keeps code untouched', () => {
-		const document = hub.compilePageMarkdown(replacedMarkdown) as {
-			lang?: string;
-			template?: string;
-			font?: string;
-			hideOutline?: boolean;
-		};
+		const document = hub.compilePageMarkdown(replacedMarkdown);
 		expect(document.lang).toBe('zh');
 		expect(document.template).toBe('reading');
 		expect(document.font).toBe('mono');
