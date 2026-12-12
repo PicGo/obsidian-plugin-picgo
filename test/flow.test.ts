@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { HubError } from '../src/api/errors';
 import { MAX_MARKDOWN_BYTES, MAX_UPLOAD_BYTES } from '../src/constants';
 import { PublishError, publishNote, withdrawNote } from '../src/publish/flow';
+import { sha256Hex } from '../src/publish/hash';
 import {
+	API,
 	NETWORK_ERROR,
 	NONCE,
 	createdOk,
@@ -23,6 +25,7 @@ const GET_PAGE = 'GET /api/pages/:id';
 const DRAFT = 'PUT /api/pages/:id/draft';
 const CREATE = 'POST /api/pages';
 const PRESIGN = 'POST /api/upload/presign';
+const COMPLETE = 'POST /api/album-items/complete';
 const WITHDRAW = 'POST /api/pages/:id/withdraw';
 
 const A_URL = 'https://m.example/pub1.png';
@@ -71,8 +74,28 @@ describe('publishNote', () => {
 
 	it.each([null, 'pg'])('cancel sends nothing but the probe (and lookup for page %s)', async (pageId) => {
 		const h = makeHarness({ note: { pageId } });
-		h.ui.confirmPublish.mockResolvedValue(false);
-		await expect(publishNote(h.deps)).resolves.toEqual({ kind: 'cancelled' });
+		let cancel!: () => void;
+		const confirm = new Promise<boolean>((resolve) => { cancel = () => resolve(false); });
+		const shown = new Promise<void>((resolve) => {
+			h.ui.confirmPublish.mockImplementation(() => {
+				resolve();
+				return confirm;
+			});
+		});
+		const outcome = publishNote(h.deps);
+		try {
+			await Promise.race([shown, outcome]);
+			expect(h.ui.confirmPublish).toHaveBeenCalledTimes(1);
+			const requests = [{ method: 'GET', url: `${API}/api/pages?limit=1`, body: undefined }];
+			if (pageId !== null) requests.push({ method: 'GET', url: `${API}/api/pages/${pageId}`, body: undefined });
+			expect(h.hub.sent.map(({ request: { method, url, body } }) => ({ method, url, body }))).toEqual(requests);
+			expect(h.note.setPageId).not.toHaveBeenCalled();
+			expect(h.note.setUrl).not.toHaveBeenCalled();
+			expect(h.saveData).not.toHaveBeenCalled();
+		} finally {
+			cancel();
+		}
+		await expect(outcome).resolves.toEqual({ kind: 'cancelled' });
 		expect(h.hub.sent.map(({ route }) => route)).toEqual(pageId === null ? [PROBE] : [PROBE, GET_PAGE]);
 		expect(h.note.setPageId).not.toHaveBeenCalled();
 		expect(h.note.setUrl).not.toHaveBeenCalled();
@@ -119,6 +142,25 @@ describe('publishNote', () => {
 		expect(body?.markdown).toEqual(expect.stringContaining(A_URL));
 		expect(body?.markdown).not.toEqual(expect.stringContaining('picgo-pending.invalid'));
 		expect(Object.keys(body ?? {}).sort()).toEqual(['coverUrl', 'draftVersion', 'markdown', 'title']);
+	});
+
+	it('uploads each vault path once and replaces all references to same-named files', async () => {
+		const h = makeHarness({ note: {
+			text: '![[dir1/x.png]]\n![[dir1/x.png]]\n![[dir2/x.png]]\n',
+			files: { 'dir1/x.png': 3, 'dir2/x.png': 3 }, // The fake returns the same bytes for equal sizes.
+		} });
+		h.deps.sha256 = sha256Hex;
+		await publishNote(h.deps);
+		expect(bodies(h, PRESIGN)).toEqual([
+			{ filename: 'x.png', sizeBytes: 3, contentType: 'image/png' },
+			{ filename: 'x.png', sizeBytes: 3, contentType: 'image/png' },
+		]);
+		expect(h.hub.count('PUT /put')).toBe(2);
+		expect(h.hub.count(COMPLETE)).toBe(2);
+		expect(bodies(h, DRAFT)).toHaveLength(1);
+		expect(bodies(h, DRAFT)[0]?.markdown).toBe(
+			`---\npicgo-client: obsidian\n---\n![x.png](${A_URL})\n![x.png](${A_URL})\n![x.png](https://m.example/pub2.png)\n`,
+		);
 	});
 
 	it('unreplaced placeholder never reaches the server', async () => {
@@ -314,14 +356,29 @@ describe('publishNote', () => {
 				[PRESIGN]: [presigned(1), () => {
 					expect(h.data.assetCache).toEqual({ 'a.png\nh3': A_URL });
 					expect(h.saveData).toHaveBeenCalledTimes(1);
-					return fail(413, 'QUOTA_EXCEEDED');
+					return presigned(2);
 				}],
+				[COMPLETE]: [ok({ item: { publicId: 'pub1' } }), fail(413, 'QUOTA_EXCEEDED')],
 			},
+		});
+		const persisted: Record<string, string>[] = [];
+		h.saveData.mockImplementation(() => {
+			persisted.push({ ...h.data.assetCache });
+			return Promise.resolve();
 		});
 		await expect(publishNote(h.deps)).rejects.toMatchObject({ name: 'HubError', status: 413, code: 'QUOTA_EXCEEDED' });
 		expect(h.data.assetCache).toEqual({ 'a.png\nh3': A_URL });
 		expect(h.saveData).toHaveBeenCalledTimes(1);
+		expect(persisted).toEqual([{ 'a.png\nh3': A_URL }]);
+		expect(h.hub.sent.map(({ route }) => route)).toEqual([
+			PROBE, CREATE, PRESIGN, 'PUT /put', COMPLETE, PRESIGN, 'PUT /put', COMPLETE,
+		]);
+		expect(bodies(h, COMPLETE)).toEqual([
+			{ objectKey: 'k1', publicId: 'pub1', filename: 'a.png' },
+			{ objectKey: 'k2', publicId: 'pub2', filename: 'b.png' },
+		]);
 		expect(h.hub.count(DRAFT)).toBe(0);
+		expect(h.hub.count(PUBLISH)).toBe(0);
 	});
 
 	it('reports upload progress', async () => {

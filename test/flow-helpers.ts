@@ -118,7 +118,7 @@ export function makeNote(events: string[], options: FakeNoteOptions = {}) {
 			const resolver: ConvertInput['resolver'] = {
 				file: (linkpath) =>
 					linkpath in files
-						? { vaultPath: linkpath, name: linkpath, extension: linkpath.slice(linkpath.lastIndexOf('.') + 1).toLowerCase() }
+						? { vaultPath: linkpath, name: linkpath.slice(linkpath.lastIndexOf('/') + 1), extension: linkpath.slice(linkpath.lastIndexOf('.') + 1).toLowerCase() }
 						: null,
 				note: () => null,
 			};
@@ -160,7 +160,7 @@ export interface Harness {
 	noteState: ReturnType<typeof makeNote>['state'];
 	ui: ReturnType<typeof makeUi>;
 	data: PluginData;
-	saveData: ReturnType<typeof vi.fn>;
+	saveData: ReturnType<typeof vi.fn<PublishDeps['saveData']>>;
 	/** Ids handed out by `newId`, in order. */
 	ids: string[];
 }
