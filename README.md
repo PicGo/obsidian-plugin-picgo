@@ -44,7 +44,7 @@ After deleting uploaded files from the album, use **Clear upload cache** in the 
 
 ## Limitations
 
-- **Pages are invite-only for now.** The page feature is currently open only to invited accounts. Other accounts see "Pages are not enabled for this account yet."
+- **The pages service can be unavailable.** Pages are open to every PicGo Cloud account; if the service is down, publishing shows "The pages service is temporarily unavailable. Try again later."
 - **File size.** A single file can be at most 100 MiB in the plugin (the whole file is read into memory, which matters on mobile). Your plan may set a lower single-file limit, and total storage is limited by plan.
 - **Unsupported syntax is converted, not dropped silently.** Highlights, math, diagrams, Dataview queries, image sizes, embedded notes, PDFs and other unsupported embeds, links to unpublished notes, and foldable or nested callouts degrade to plain text, code or simpler Markdown. The confirmation dialog shows how many of each were affected before anything is published.
 
