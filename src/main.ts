@@ -6,6 +6,7 @@ import { Session } from './obsidian/session';
 import { normalizePluginData } from './publish/state';
 import { PicGoSettingTab } from './settings';
 import { cleanupStaging } from './obsidian/staging';
+import { registerImages } from './obsidian/image-commands';
 
 export default class PicGoPlugin extends Plugin {
 	async onload() {
@@ -18,5 +19,6 @@ export default class PicGoPlugin extends Plugin {
 			void session.attempt('sign-in callback failed', () => session.handleAuthCallback(params));
 		});
 		registerCommands(this, session);
+		registerImages(this, session);
 	}
 }
