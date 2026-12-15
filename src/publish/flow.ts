@@ -12,6 +12,8 @@ import {
 } from '../api/pages';
 import type { Transport } from '../api/transport';
 import { uploadPublicFile } from '../api/uploads';
+import { validHttps, type UploadFile } from '../api/local';
+import { localWithdraw, publishLocal, type LocalPages } from './local-pages';
 import { MAX_MARKDOWN_BYTES, MAX_UPLOAD_BYTES } from '../constants';
 import { convertNote } from '../convert';
 import { contentTypeFor } from '../convert/media-types';
@@ -21,6 +23,7 @@ import type { MessageKey } from '../i18n';
 import { assetCacheKey, type PluginData } from './state';
 
 export interface PublishSummary {
+	routeLabel?: string;
 	title: string;
 	url: string | null;
 	uploads: { vaultPath: string; fileName: string; size: number }[];
@@ -52,6 +55,11 @@ export interface NoteAccess {
 }
 
 export interface PublishDeps {
+	local?: LocalPages;
+	routeLabel?: string;
+	cachePrefix?: string;
+	upload?: (file: UploadFile) => Promise<string>;
+	guard?(): void;
 	client: HubClient;
 	transport: Transport;
 	note: NoteAccess;
@@ -126,7 +134,8 @@ async function prepareUploads(deps: PublishDeps, assets: AssetRef[]) {
 		const bytes = await deps.note.readAsset(asset.vaultPath);
 		checkAssetSize(asset, bytes.byteLength);
 		const sha256 = await deps.sha256(bytes);
-		const cached = deps.data.assetCache[assetCacheKey(asset.vaultPath, sha256)];
+		const value = deps.data.assetCache[(deps.cachePrefix ?? '') + assetCacheKey(asset.vaultPath, sha256)];
+		const cached = validHttps(value) ? value : undefined;
 		if (cached === undefined) uploads.push({ asset, size: bytes.byteLength, sha256 });
 		else urls.set(asset.placeholder, cached);
 	}
@@ -138,13 +147,15 @@ async function uploadPending(deps: PublishDeps, pending: PendingUpload): Promise
 	// Keep only metadata across the dialog so multiple large files are not held in memory on mobile.
 	const bytes = await deps.note.readAsset(asset.vaultPath);
 	if (await deps.sha256(bytes) !== sha256) throw new PublishError('error.convertFailed');
-	const url = await uploadPublicFile(deps.client, deps.transport, {
+	const upload = deps.upload ?? ((file: UploadFile) => uploadPublicFile(deps.client, deps.transport, file));
+	const url = await upload({
 		fileName: asset.fileName,
 		bytes,
 		contentType: contentTypeFor(extensionOf(asset.fileName)),
 	});
 	// Save right away so a failure further on does not upload this file again.
-	deps.data.assetCache[assetCacheKey(asset.vaultPath, sha256)] = url;
+	deps.guard?.();
+	deps.data.assetCache[(deps.cachePrefix ?? '') + assetCacheKey(asset.vaultPath, sha256)] = url;
 	await deps.saveData();
 	return url;
 }
@@ -258,7 +269,8 @@ async function saveDraftStep(run: Run): Promise<PageDetail | null> {
 export async function publishNote(deps: PublishDeps): Promise<PublishOutcome> {
 	const { client, note, ui, data } = deps;
 
-	await probePages(client);
+	const initial = note.binding().pageId;
+	if (!deps.local) await probePages(client);
 
 	ui.progress('progress.converting');
 	const input = await note.read();
@@ -269,11 +281,26 @@ export async function publishNote(deps: PublishDeps): Promise<PublishOutcome> {
 	const { uploads, urls } = await prepareUploads(deps, converted.assets);
 	const summary: PublishSummary = {
 		title: converted.title,
-		url: await boundPageUrl(deps),
+		url: deps.local ? deps.local.page?.publicUrl ?? null : await boundPageUrl(deps),
+		...(deps.routeLabel ? { routeLabel: deps.routeLabel } : {}),
 		uploads: uploads.map(({ asset, size }) => ({ vaultPath: asset.vaultPath, fileName: asset.fileName, size })),
 		degradations: converted.degradations,
 	};
 	if (!(await ui.confirmPublish(summary))) return CANCELLED;
+	deps.guard?.();
+	if (initial !== note.binding().pageId) throw new PublishError('error.convertFailed');
+
+	const render = async () => {
+		for (const [index, upload] of uploads.entries()) {
+			ui.progress('progress.uploading', { current: index + 1, total: uploads.length });
+			urls.set(upload.asset.placeholder, await uploadPending(deps, upload));
+		}
+		const markdown = replacePlaceholders(converted.markdown, urls);
+		if (findPlaceholders(markdown, nonce).length > 0) throw new PublishError('error.convertFailed');
+		if (new TextEncoder().encode(markdown).byteLength > MAX_MARKDOWN_BYTES) throw new PublishError('error.noteTooLarge');
+		return markdown;
+	};
+	if (deps.local) return publishLocal(deps.local, deps, converted.title, render);
 
 	const bound = await bindAndCreate(deps);
 	if (!bound) return CANCELLED;
@@ -288,12 +315,7 @@ export async function publishNote(deps: PublishDeps): Promise<PublishOutcome> {
 		if (!(await approveRemoteVersion(run, detail.draftVersion))) return CANCELLED;
 	}
 
-	for (const [index, upload] of uploads.entries()) {
-		ui.progress('progress.uploading', { current: index + 1, total: uploads.length });
-		urls.set(upload.asset.placeholder, await uploadPending(deps, upload));
-	}
-	run.markdown = replacePlaceholders(converted.markdown, urls);
-	if (findPlaceholders(run.markdown, nonce).length > 0) throw new PublishError('error.convertFailed');
+	run.markdown = await render();
 
 	for (let round = 0; ; round++) {
 		const saved = await saveDraftStep(run);
@@ -323,11 +345,18 @@ export async function publishNote(deps: PublishDeps): Promise<PublishOutcome> {
 }
 
 export async function withdrawNote(
-	deps: Pick<PublishDeps, 'client' | 'note' | 'data' | 'saveData' | 'newId'>,
+	deps: Pick<PublishDeps, 'client' | 'note' | 'data' | 'saveData' | 'newId' | 'local'>,
 ): Promise<'withdrawn' | 'not-published'> {
 	const { client, note, data } = deps;
 	const id = note.binding().pageId;
 	if (id === null) return 'not-published';
+	if (deps.local) {
+		const page = await localWithdraw(deps.local, id);
+		if (!page) return 'not-published';
+		if (data.pages[id]) data.pages[id].publicationVersion = page.publicationVersion;
+		await deps.saveData();
+		return 'withdrawn';
+	}
 
 	const loadOnline = async (): Promise<PageDetail | null> => {
 		try {

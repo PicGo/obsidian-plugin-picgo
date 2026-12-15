@@ -7,6 +7,31 @@ import { confirmWithdraw, ModalPublishUi } from './confirm-modal';
 import { ProgressNotice, showNotice } from './notices';
 import type { Session } from './session';
 import { VaultNoteAccess } from './vault-adapter';
+import { providers, routeLabel, unavailable } from './providers';
+import { stageFor } from './staging';
+
+async function pageServices(session: Session, note: VaultNoteAccess) {
+	const id = note.binding().pageId;
+	const staging = stageFor(session.app, note.path);
+	const selected = await providers(session, id);
+	const { routes, server } = selected;
+	if (!staging && routes.pages === 'local') routes.pages = session.isSignedIn() ? 'cloud' : null;
+	const local = routes.pages === 'local' && staging && server ? { server, staging, page:routes.page } : undefined;
+	if (staging?.pending() && !local) {
+		showNotice(t('route.pending'));
+		return null;
+	}
+	if (!routes.pages) {
+		showNotice(unavailable(routes));
+		return null;
+	}
+	const guard = () => {
+		selected.guard();
+		if (note.binding().pageId !== id) throw new Error('Binding changed');
+	};
+	guard();
+	return { ...selected, local, routeLabel: routeLabel(routes), checkBinding:guard };
+}
 
 const SUCCESS_NOTICE_MS = 10000;
 
@@ -21,16 +46,14 @@ async function copyToClipboard(text: string): Promise<boolean> {
 
 /** Publishes `file`: confirmation dialogs, progress in one notice, link copied on success. */
 export async function runPublish(session: Session, file: TFile): Promise<void> {
-	if (!session.isSignedIn()) {
-		session.requireSignIn();
-		return;
-	}
 	await session.exclusive(async () => {
 		const progress = new ProgressNotice();
 		const note = new VaultNoteAccess(session.app, file);
 		try {
+			const services = await pageServices(session, note);
+			if (!services) return;
 			const outcome = await publishNote({
-				client: session.client(),
+				...services,
 				transport: obsidianTransport,
 				note,
 				ui: new ModalPublishUi(session.app, progress),
@@ -58,19 +81,18 @@ export async function runPublish(session: Session, file: TFile): Promise<void> {
 
 /** Takes the page of `file` offline after the user confirmed. */
 export async function runWithdraw(session: Session, file: TFile): Promise<void> {
-	if (!session.isSignedIn()) {
-		session.requireSignIn();
-		return;
-	}
 	await session.exclusive(async () => {
 		const progress = new ProgressNotice();
 		try {
-			// Inside the guard and the boundary: the dialog stays open while no publish or sign-out can start.
+			const note = new VaultNoteAccess(session.app, file);
+			const services = await pageServices(session, note);
+			if (!services) return;
 			if (!(await confirmWithdraw(session.app))) return;
+			services.checkBinding();
 			progress.update('progress.withdrawing');
 			const result = await withdrawNote({
-				client: session.client(),
-				note: new VaultNoteAccess(session.app, file),
+				...services,
+				note,
 				data: session.data,
 				saveData: () => session.saveData(),
 				newId: () => crypto.randomUUID(),
