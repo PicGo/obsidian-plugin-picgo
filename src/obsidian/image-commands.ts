@@ -32,19 +32,19 @@ async function offerTrash(app:App,files:Map<TFile,string>) {
 		if(app.vault.getMarkdownFiles().some(note=>!app.metadataCache.getFileCache(note)))continue;
 		if(Object.values(app.metadataCache.resolvedLinks).some(links=>links[file.path])) continue;
 		if(Object.values(app.metadataCache.unresolvedLinks).some(links=>Object.keys(links).some(path=>path.split('/').pop()===file.name)))continue;
+		// Always use the vault recycle bin, even if the user normally deletes permanently.
 		await app.vault.trash(file,false);
 	}
 }
 
-export async function runImages(session:Session,file:TFile,action:Action,config:{automatic?:boolean;only?:TFile;written?:(text:string)=>void;allowed?:()=>boolean}={}) {
+export async function runImages(session:Session,file:TFile,action:Action,config:{automatic?:boolean;snapshot?:string;only?:TFile;written?:(text:string)=>void;allowed?:()=>boolean}={}) {
 	const {app}=session;
 	const options=optionsOf(app);
 	const active=app.workspace.activeEditor;
 	const editor=active?.file===file?active.editor:null;
 	const source=editor?.getValue() ?? await app.vault.read(file);
+	if(config.snapshot!==undefined&&config.snapshot!==source)return;
 	const resolver=createLinkResolver(app,file.path);
-	const services=action==='download'?null:await providers(session);
-	if(services&&!services.routes.upload){showNotice(unavailable(services.routes));return;}
 	const known=action==='download'?undefined:knownImages(session);
 	const files=new Map<string,TFile>();
 	const remote=new Map<string,URL>();
@@ -61,6 +61,9 @@ export async function runImages(session:Session,file:TFile,action:Action,config:
 		}
 	}
 	const labels=[...new Set([...Array.from(files.values(),f=>f.path),...remote.keys()])];
+	if(!labels.length&&!config.only){if(!config.automatic)showNotice(t('images.none'));return;}
+	const services=action==='download'?null:await providers(session);
+	if(services&&!services.routes.upload){showNotice(unavailable(services.routes));return;}
 	if(!labels.length){
 		if(config.only&&services)await copyUploaded(session,config.only,services);
 		else if(!config.automatic)showNotice(t('images.none'));
@@ -98,7 +101,7 @@ export async function runImages(session:Session,file:TFile,action:Action,config:
 			return result.text;
 		});
 		for(const [temp,digest] of cleanup){
-			if(temp.path.startsWith(options.temporary+'/') && await sha256Hex(await app.vault.readBinary(temp))===digest) await app.vault.trash(temp,false);
+			if(temp.path.startsWith(options.temporary+'/') && await sha256Hex(await app.vault.readBinary(temp))===digest) await app.fileManager.trashFile(temp);
 		}
 		if(options.trash&&!config.automatic&&!result.failed)await offerTrash(app,originals);
 	}
@@ -113,14 +116,14 @@ async function copyUploaded(session:Session,file:TFile,services:Awaited<ReturnTy
 	showNotice(t(await copyToClipboard(url) ? 'page.linkCopied' : 'page.copyFailed'));
 }
 
-export async function insertFiles(session:Session,file:TFile,editor:Editor,files:File[],automatic=false) {
+export async function insertFiles(session:Session,file:TFile,editor:Editor,files:File[]) {
 	const {app}=session;
 	const source=editor.getValue();
 	const start=editor.getCursor('from'),end=editor.getCursor('to');
 	const options=optionsOf(app);
 	const services=await providers(session);
-	if(!services.routes.upload&&!automatic){showNotice(unavailable(services.routes));return;}
-	if(!automatic&&!await confirmImages(app,t('images.picker'),files.map(f=>f.name),true))return;
+	if(!services.routes.upload){showNotice(unavailable(services.routes));return;}
+	if(!await confirmImages(app,`${t('images.picker')} · ${t(`route.${services.routes.upload}`)}`,files.map(f=>f.name),true))return;
 	const links:string[]=[];
 	for(const item of files){
 		if(item.size>MAX_UPLOAD_BYTES||!isImage(item.name)){showNotice(t('error.fileTooLargeLocal',{name:item.name}));continue;}

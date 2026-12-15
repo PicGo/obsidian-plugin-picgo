@@ -101,6 +101,7 @@ export class Session {
 	}
 
 	/** Runs `task` unless another publish or withdraw is running; the notice tells the user why nothing happened. */
+	get busy(): boolean { return this.publishGuard.isBusy; }
 	async exclusive(task: () => Promise<void>): Promise<void> {
 		if (!(await this.publishGuard.run(task))) showNotice(t('publish.running'));
 	}

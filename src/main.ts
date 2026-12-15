@@ -1,4 +1,5 @@
 import { getLanguage, Plugin } from 'obsidian';
+import { registerAutomation } from './obsidian/automation';
 import { AUTH_ACTION } from './constants';
 import { setLocale } from './i18n';
 import { registerCommands } from './obsidian/commands';
@@ -20,5 +21,6 @@ export default class PicGoPlugin extends Plugin {
 		});
 		registerCommands(this, session);
 		registerImages(this, session);
+		registerAutomation(this, session);
 	}
 }

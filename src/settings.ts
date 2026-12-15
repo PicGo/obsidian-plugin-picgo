@@ -1,5 +1,6 @@
 import { Platform, PluginSettingTab, Setting, type App, type Plugin } from 'obsidian';
 import { defaultDeviceName } from './device';
+import { imageSettings } from './obsidian/image-settings';
 import { getEnvironment } from './env';
 import { t } from './i18n';
 import { openExternal } from './obsidian/notices';
@@ -24,6 +25,7 @@ export class PicGoSettingTab extends PluginSettingTab {
 		const { containerEl } = this;
 		containerEl.empty();
 		connectionSettings(containerEl, this.session);
+		imageSettings(containerEl, this.app);
 
 		new Setting(containerEl)
 			.setName(t('settings.environment'))
