@@ -1,6 +1,19 @@
 import type { MessageKey } from './index';
 
 export const zh = {
+	'route.local': '本地 PicGo',
+	'route.cloud': '直连 PicGo Cloud',
+	'route.none': '不可用',
+	'route.status': '上传：{{upload}} · 页面：{{pages}}',
+	'route.required': '请启动 PicGo，或在插件设置中登录 PicGo Cloud。',
+	'route.login': '请在 PicGo 桌面端或插件设置中登录 PicGo Cloud。',
+	'route.secret': '请检查本地 PicGo Server 密钥，或登录 PicGo Cloud。',
+	'route.version': '请检查本地页面服务，Pages 需要 PicGo 3.1 或以上版本。',
+	'route.account': '桌面端账号下未找到此页面，请检查账号。',
+	'route.port': '本地服务端口',
+	'route.secretLabel': '本地服务密钥（可选）',
+	'route.check': '检测连接',
+	'route.failed': '本地操作失败，请检查服务、密钥和图床是否支持 HTTPS 后再试。',
 	'settings.environment': '环境',
 	'settings.environmentDesc': '选择要登录的 PicGo 服务器。除非在测试，否则保持默认即可。',
 	'settings.environmentProduction': 'PicGo Cloud',

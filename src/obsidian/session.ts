@@ -78,12 +78,13 @@ export class Session {
 	}
 
 	client(): HubClient {
+		const ticket = this.generation.begin();
 		return new HubClient({
 			apiOrigin: this.env.apiOrigin,
 			clientVersion: this.plugin.manifest.version,
 			transport: obsidianTransport,
-			getToken: () => this.readToken(),
-			onUnauthorized: () => this.handleUnauthorized(),
+			getToken: () => ticket.isCurrent() ? this.readToken() : null,
+			onUnauthorized: () => { if (ticket.isCurrent()) this.handleUnauthorized(); },
 		});
 	}
 
@@ -91,6 +92,10 @@ export class Session {
 		return this.plugin.saveData(this.data);
 	}
 
+	operationGuard(): () => void {
+		const ticket = this.generation.begin();
+		return () => { if (!ticket.isCurrent()) throw new Error('Session changed'); };
+	}
 	isSignedIn(): boolean {
 		return this.readToken() !== null;
 	}

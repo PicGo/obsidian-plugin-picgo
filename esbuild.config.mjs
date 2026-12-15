@@ -34,6 +34,8 @@ const context = await esbuild.context({
 	],
 	format: 'cjs',
 	target: 'es2021',
+	// Keep desktop-only built-ins lazy, using the plugin loader rather than browser ESM resolution.
+	supported: { 'dynamic-import': false },
 	logLevel: 'info',
 	sourcemap: prod ? false : 'inline',
 	treeShaking: true,

@@ -4,6 +4,7 @@ import { getEnvironment } from './env';
 import { t } from './i18n';
 import { openExternal } from './obsidian/notices';
 import type { Session } from './obsidian/session';
+import { connectionSettings } from './obsidian/providers';
 
 export class PicGoSettingTab extends PluginSettingTab {
 	private stopListening: (() => void) | null = null;
@@ -22,6 +23,7 @@ export class PicGoSettingTab extends PluginSettingTab {
 
 		const { containerEl } = this;
 		containerEl.empty();
+		connectionSettings(containerEl, this.session);
 
 		new Setting(containerEl)
 			.setName(t('settings.environment'))
