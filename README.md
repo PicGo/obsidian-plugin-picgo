@@ -2,7 +2,7 @@
 
 English | [简体中文](README.zh-CN.md)
 
-Publish Obsidian notes as web pages with [PicGo Cloud](https://cloud.picgo.app).
+Manage images in Obsidian with PicGo and publish notes as web pages with [PicGo Cloud](https://cloud.picgo.app).
 
 > Status: early development. Not available in the Obsidian community plugin directory yet.
 
@@ -20,7 +20,7 @@ The plugin is not in the community directory yet. Two ways to install it:
 - **BRAT.** Install the [BRAT](https://github.com/TfTHacker/obsidian42-brat) plugin, choose **Add beta plugin** and enter `PicGo/obsidian-plugin-picgo`. The repository is currently private, so you need access to it.
 - **Manually.** Download `main.js` and `manifest.json` from a GitHub release (you need access to the repository), copy them to `<Vault>/.obsidian/plugins/picgo/`, then enable **PicGo** in **Settings → Community plugins**.
 
-Then open the plugin settings and sign in with your PicGo Cloud account.
+On desktop, start PicGo with its server enabled (default `127.0.0.1:36677`). Set its port and optional secret in the plugin and use **Check connection**. Use a trusted local server only. For Pages, sign in in PicGo 3.1+ or sign in to Cloud in this plugin. Uploads and Pages choose the local app independently before falling back to the plugin account. For example, your desktop GitHub uploader can host the images while the plugin publishes the page. Once a transfer starts it is never silently replayed elsewhere. On mobile and staging the plugin uses Cloud directly. Clear the upload cache after changing the desktop image host.
 
 ## Commands
 
@@ -33,6 +33,14 @@ Run these from the command palette; they apply to the current note.
 - **Withdraw publication**: take the page offline; the note and its link are kept.
 
 **Publish to PicGo** is also in the file menu (right-click a note in the file explorer) and in the editor menu.
+
+### Images
+
+Use **Upload images in this note**, **Download images in this note**, **Rehost remote images in this note**, or **Insert uploaded images from files**. Right-click a vault image to upload it and update references in the active note or copy the link. Only successful transfers replace references; shared definitions are not rewritten. The optional cleanup asks before moving unused local sources to the vault trash.
+
+Automatic actions default to off and are enabled per device. Enable paste or drop to upload without a per-file dialog. Mixed clipboard content and rehosting HTTPS images require separate opt-ins. Exclude domains using commas; subdomains are included. Use `picgo-auto-upload: false` in frontmatter to opt a note out (also accepts `image-auto-upload-pro` and `image-auto-upload`, in that order). Explicit commands remain available.
+
+For Web Clipper, enable remote rehosting and the clipping watcher. Creating or editing a note under `Clippings/` processes **all** eligible remote images after 1500 ms, including old links. Configure the folder and delay in settings. Batch rehosting stages downloads in `image-auto-upload-temp/`; failed transfers may leave local copies. Downloads require supported raster images over HTTPS without redirects. On mobile, sites must also permit cross-origin access. Automatic actions never publish a page.
 
 ## What happens before you confirm
 
@@ -50,15 +58,16 @@ After deleting uploaded files from the album, use **Clear upload cache** in the 
 
 ## Disclosures
 
-- **Account required.** You need a PicGo Cloud account. Some features and higher limits require a paid plan.
-- **Network use.** Nothing is sent until you sign in or run a command. After that the plugin talks only to PicGo Cloud:
+- **Accounts.** A Cloud account is needed for Pages and direct uploads, not for local third-party uploads or downloads. Some features and higher limits require a paid plan.
+- **Network use.** Commands, connection checks and enabled automatic actions can contact your local PicGo server, its configured third-party host (via PicGo), remote image hosts for downloads and rehosting, and PicGo Cloud:
   - `cloud.picgo.app` for the sign-in page;
   - `api.picgo.app` for the API (sign-in, pages, and public uploads via `POST /api/upload/presign` and `POST /api/album-items/complete`);
   - the storage address the API returns for each file you upload (a pre-signed URL; the file is sent there directly).
 
   Developers can switch to a staging environment in the plugin settings; it uses `dev-cloud.picgo.app` for sign-in and `dev-api.picgo.app` for the API. Leave it on PicGo Cloud unless you are testing.
 - **What is sent.** After you confirm, the plugin uploads the referenced files that are not already cached and sends the note title and converted Markdown, which contains the media URLs. Anyone with the link to an uploaded file can open it, even if you stop publishing after upload. The page draft always carries a fixed `picgo-client: obsidian` marker (it is not written to your note). When you sign in, your device name (by default generated from the platform, and you can change it) is sent to PicGo Cloud with the token exchange (`POST /api/tokens/exchange`) and shown in the list of signed-in devices in the PicGo Cloud portal. `%%comments%%`, HTML comments and unreferenced files are not sent. The only frontmatter properties from the note that are sent are the title and page options (`lang`, `template`, `font`, `outline`).
-- **What is written to your vault.** After you confirm the first publication, `picgo-page` is written to the note's frontmatter before the page is created. `picgo-url` is added after the page is published. The plugin does not touch any other file or key.
+- **Vault changes.** Image commands and enabled automation can insert or replace image links and create attachments. Publishing does not rewrite the body. After confirmation, direct publishing writes `picgo-page` before page creation; the desktop app provides the ID after saving a draft. `picgo-url` is added after publishing. The desktop integration temporarily writes a converted Markdown file under the plugin's `staging/` directory, which sync tools may copy. If a save is interrupted, check My pages before creating another page. Withdrawing does not delete uploaded files; manage those at the actual image host.
+- **Device settings.** The optional server secret uses Obsidian secret storage separately from Cloud. Local storage holds the port, automation preferences, recent uploaded URLs and pending page recovery IDs.
 - **Credentials.** Your sign-in token is stored with Obsidian's secret storage, not in the plugin's `data.json`, so vault sync tools do not carry it to other devices. A sign-in in progress and the device name are kept on this device only (Obsidian local storage), also outside `data.json`. `data.json` holds only the environment, a cache of uploaded files (vault path and content hash → public HTTPS URL) and the last page versions seen. Old cache entries containing private file IDs are discarded.
 - **No client-side telemetry.** The plugin collects no analytics. PicGo Cloud records server-side request metrics, including the plugin name and version sent in the `X-PicGo-Client` header. See the [privacy policy](https://picgo.app/privacy/).
 

@@ -2,7 +2,7 @@
 
 [English](README.md) | 简体中文
 
-用 [PicGo Cloud](https://cloud.picgo.app) 把 Obsidian 笔记发布成网页。
+用 PicGo 管理 Obsidian 中的图片，用 [PicGo Cloud](https://cloud.picgo.app) 把笔记发布成网页。
 
 > 状态：早期开发中，尚未上架 Obsidian 社区插件目录。
 
@@ -20,7 +20,7 @@
 - **BRAT**：安装 [BRAT](https://github.com/TfTHacker/obsidian42-brat) 插件，选择 **Add beta plugin**，填入 `PicGo/obsidian-plugin-picgo`。仓库目前是私有的，需要有访问权限。
 - **手动安装**：从 GitHub Release 下载 `main.js` 和 `manifest.json`（需要仓库访问权限），复制到 `<Vault>/.obsidian/plugins/picgo/`，然后在 **设置 → 第三方插件** 中启用 **PicGo**。
 
-装好后打开插件设置，用 PicGo Cloud 账号登录。
+电脑上启动 PicGo 并开启本地服务（默认 `127.0.0.1:36677`），在插件设置里填写端口、可选密钥并点 **检测连接**。请只连接可信的本机服务。发布页面需要在 PicGo 3.1+ 桌面端或插件中登录 Cloud。上传和页面发布分别优先使用本机，不可用时由插件直连 Cloud。例如桌面端上传图片到 GitHub，插件负责发布页面。传输已经开始后不会自动换服务重传。手机和测试环境仅直连 Cloud。切换桌面图床后请清空上传缓存。
 
 ## 命令
 
@@ -33,6 +33,14 @@
 - **撤回发布**：让页面下线，笔记和其中的链接都会保留。
 
 文件菜单（在文件列表中右键笔记）和编辑器菜单里也有 **发布到 PicGo**。
+
+### 图片管理
+
+命令面板提供 **上传当前笔记中的图片**、**下载当前笔记中的图片**、**转存当前笔记中的网络图片** 和 **选择本地图片上传并插入**。右键库内图片可以上传并替换当前笔记里的引用，没有引用则复制链接。只替换传输成功的图片，不修改共用的引用定义。可选清理功能会在把无引用源图移入库内回收站之前再次确认。
+
+自动操作默认关闭，按设备开启。启用粘贴、拖拽后不再逐图弹窗。图文混合剪贴板和转存 HTTPS 网络图片需单独开启。排除域名用逗号分隔，同时排除子域。笔记属性 `picgo-auto-upload: false` 可禁用自动处理，也依次兼容 `image-auto-upload-pro` 和 `image-auto-upload`，不影响手动命令。
+
+使用 Web Clipper 时，同时开启网络转存和剪藏监听。创建或修改 `Clippings/` 下的笔记后等待 1500 毫秒，处理**整篇**的符合条件的网络图片，包括旧链接。目录和延迟可配置。批量转存默认使用 `image-auto-upload-temp/`，失败时可能留下本地副本。网络下载只接受无重定向的 HTTPS 栅格图片，手机上还需来源站允许跨域。自动处理不会发布页面。
 
 ## 确认之前会发生什么
 
@@ -50,15 +58,16 @@
 
 ## 披露
 
-- **需要账号。** 你需要一个 PicGo Cloud 账号。部分功能和更高的额度需要付费套餐。
-- **网络使用。** 在你登录或执行命令之前不会发送任何内容。之后插件只与 PicGo Cloud 通信：
+- **账号。** 发布页面和插件直传需要 PicGo Cloud 账号，本地第三方图床和下载不需要。部分功能和更高的额度需要付费套餐。
+- **网络使用。** 命令、检测连接及已授权的自动任务可能访问本地 PicGo、由 PicGo 配置的第三方图床、下载或转存的图片来源站以及 PicGo Cloud：
   - `cloud.picgo.app`：登录页面；
   - `api.picgo.app`：API（登录、页面，以及通过 `POST /api/upload/presign` 和 `POST /api/album-items/complete` 进行公开上传）；
   - API 为每个上传文件返回的存储地址（预签名 URL，文件直接发送到那里）。
 
   开发者可以在插件设置中切换到 staging 环境，它使用 `dev-cloud.picgo.app` 登录、`dev-api.picgo.app` 作为 API。除非在测试，请保持 PicGo Cloud。
 - **发送的内容。** 确认后，插件会上传笔记引用且未缓存的文件，并发送笔记标题和转换后的 Markdown，其中包含媒体 URL。任何拿到已上传文件链接的人都可以打开该文件，即使你在上传后中止发布。页面草稿总会带上固定的 `picgo-client: obsidian` 标记（不会写进你的笔记）。登录时，你的设备名称（默认根据平台生成，可以修改）会随令牌交换请求（`POST /api/tokens/exchange`）发送给 PicGo Cloud，并显示在 PicGo Cloud Portal 的「已登录的设备」列表中。`%%注释%%`、HTML 注释和未被引用的文件不会被发送。笔记的 frontmatter 属性中，只会发送标题和页面选项（`lang`、`template`、`font`、`outline`）。
-- **写入 vault 的内容。** 首次发布时，插件会在你确认之后、创建页面之前，把 `picgo-page` 写入该笔记的 frontmatter。页面发布成功后再写入 `picgo-url`。插件不会改动其他任何文件或键。
+- **写入 vault 的内容。** 图片命令与已授权的自动处理可插入或替换图片链接、创建附件。页面发布不改正文，确认后直连会在创建页面前写 `picgo-page`，本机发布则在桌面端保存草稿返回 ID 后写入。发布成功后再写 `picgo-url`。桌面端会在插件的 `staging/` 下暂存转换稿，可能被同步工具复制。若保存中断请先核对「我的页面」再新建。撤回不删除已上传的图片，需到实际图床管理。
+- **设备设置。** 可选的本地服务密钥与 Cloud 令牌分开存入 Obsidian 安全存储。端口、自动处理偏好、最近上传的链接和待恢复的页面任务 ID 存在本机。
 - **凭据。** 登录令牌保存在 Obsidian 的安全存储（secret storage）中，而不是插件的 `data.json`，因此 vault 同步工具不会把它带到其他设备。进行中的登录和设备名称只保存在本机（Obsidian 本地存储），同样不在 `data.json` 中。`data.json` 只包含所选环境、已上传文件的缓存（vault 路径和内容哈希 → 公开 HTTPS URL）以及最近看到的页面版本。包含旧私有文件 ID 的缓存条目会被丢弃。
 - **没有客户端遥测。** 插件不收集任何分析数据。PicGo Cloud 会在服务端记录请求指标，其中包括 `X-PicGo-Client` 请求头里的插件名称和版本。详见[隐私政策](https://picgo.app/privacy/)。
 
