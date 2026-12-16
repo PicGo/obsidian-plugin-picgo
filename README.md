@@ -18,7 +18,9 @@ Manage images in Obsidian with PicGo and publish notes as web pages with [PicGo 
 The plugin is not in the community directory yet. Two ways to install it:
 
 - **BRAT.** Install the [BRAT](https://github.com/TfTHacker/obsidian42-brat) plugin, choose **Add beta plugin** and enter `PicGo/obsidian-plugin-picgo`. The repository is currently private, so you need access to it.
-- **Manually.** Download `main.js` and `manifest.json` from a GitHub release (you need access to the repository), copy them to `<Vault>/.obsidian/plugins/picgo/`, then enable **PicGo** in **Settings → Community plugins**.
+- **Manually.** Download `picgo-<version>.zip` from [Releases](https://github.com/PicGo/obsidian-plugin-picgo/releases) (repository access required), not GitHub’s **Source code (zip)**. Extract it into `<Vault>/.obsidian/plugins/`. Check that `main.js` is at `plugins/picgo/main.js`, not `plugins/picgo/picgo/main.js`. Restart Obsidian and enable **PicGo** under **Settings → Community plugins**.
+
+To update manually, disable PicGo, replace the plugin files with the files from the new ZIP, and enable it again. Keep `data.json` and the rest of your existing `picgo/` folder.
 
 On desktop, start PicGo with its server enabled (default `127.0.0.1:36677`). Set its port and optional secret in the plugin and use **Check connection**. Use a trusted local server only. For Pages, sign in in PicGo 3.1+ or sign in to Cloud in this plugin. Uploads and Pages choose the local app independently before falling back to the plugin account. For example, your desktop GitHub uploader can host the images while the plugin publishes the page. Once a transfer starts it is never silently replayed elsewhere. On mobile and staging the plugin uses Cloud directly. Clear the upload cache after changing the desktop image host.
 
@@ -93,7 +95,9 @@ For a manual test build, copy `main.js` and `manifest.json` to `<Vault>/.obsidia
 
 ## Release
 
-Bump the version with `pnpm version <x.y.z>` (updates `manifest.json` and `versions.json`), push the tag without a `v` prefix, and the Release workflow drafts a GitHub release with `main.js` and `manifest.json`.
+On a clean `main`, run `pnpm version X.Y.Z --tag-version-prefix=''` with the desired version. Check the version commit (`package.json`, `manifest.json`, and `versions.json`) and the local tag before pushing. Push `main` first, then run `git push origin X.Y.Z` with the same version.
+
+**Pushing a new `X.Y.Z` tag publishes automatically.** The tag must match `manifest.json` exactly, with no `v` prefix. After tests, build and ZIP verification, GitHub publishes generated release notes, `picgo-<version>.zip`, and separate `main.js`, `manifest.json` and optional `styles.css` assets for Obsidian and BRAT. No draft approval is needed. Use a new version for corrections.
 
 ## License
 

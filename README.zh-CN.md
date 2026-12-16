@@ -18,7 +18,9 @@
 插件还没有上架社区目录，目前有两种安装方式：
 
 - **BRAT**：安装 [BRAT](https://github.com/TfTHacker/obsidian42-brat) 插件，选择 **Add beta plugin**，填入 `PicGo/obsidian-plugin-picgo`。仓库目前是私有的，需要有访问权限。
-- **手动安装**：从 GitHub Release 下载 `main.js` 和 `manifest.json`（需要仓库访问权限），复制到 `<Vault>/.obsidian/plugins/picgo/`，然后在 **设置 → 第三方插件** 中启用 **PicGo**。
+- **手动安装**：从 [Releases](https://github.com/PicGo/obsidian-plugin-picgo/releases) 下载 `picgo-<版本号>.zip`（需要仓库访问权限），不要下载 GitHub 自动生成的 **Source code (zip)**。解压到 `<Vault>/.obsidian/plugins/`，确认文件路径是 `plugins/picgo/main.js`，没有多套一层 `picgo/`。重启 Obsidian，在 **设置 → 第三方插件** 中启用 **PicGo**。
+
+手动更新时，先停用 PicGo，用新 ZIP 里的插件文件覆盖旧文件，再重新启用。请保留 `data.json` 和 `picgo/` 下的其他本地文件。
 
 电脑上启动 PicGo 并开启本地服务（默认 `127.0.0.1:36677`），在插件设置里填写端口、可选密钥并点 **检测连接**。请只连接可信的本机服务。发布页面需要在 PicGo 3.1+ 桌面端或插件中登录 Cloud。上传和页面发布分别优先使用本机，不可用时由插件直连 Cloud。例如桌面端上传图片到 GitHub，插件负责发布页面。传输已经开始后不会自动换服务重传。手机和测试环境仅直连 Cloud。切换桌面图床后请清空上传缓存。
 
@@ -93,7 +95,9 @@ PICGO_HUB_DIR=$HOME/Project/picgo-hub timeout 180 pnpm vitest run test/hub-contr
 
 ## 发布
 
-用 `pnpm version <x.y.z>` 升级版本（会同时更新 `manifest.json` 和 `versions.json`），推送不带 `v` 前缀的标签，Release 工作流会创建一个附带 `main.js` 和 `manifest.json` 的 GitHub Release 草稿。
+在干净的 `main` 分支上运行 `pnpm version X.Y.Z --tag-version-prefix=''`，将 `X.Y.Z` 替换为目标版本号。推送前检查版本提交（`package.json`、`manifest.json`、`versions.json`）及本地标签。先推送 `main`，再用同一版本号执行 `git push origin X.Y.Z`。
+
+**推送新标签 `X.Y.Z` 即自动发布**，标签不带 `v` 前缀，且必须与 `manifest.json` 的版本完全一致。测试、构建和 ZIP 校验通过后，GitHub 自动生成更新日志并发布 `picgo-<版本号>.zip`，同时为 Obsidian 和 BRAT 提供独立的 `main.js`、`manifest.json` 和可选的 `styles.css`。不需要手动确认草稿。修正已发布版本时请使用新版本号。
 
 ## 许可证
 
