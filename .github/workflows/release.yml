@@ -3,10 +3,11 @@ name: Release Obsidian plugin
 on:
     push:
         tags:
-            - '*'
+            - '[0-9]+.[0-9]+.[0-9]+'
 
 jobs:
     build:
+        if: github.event.created && !github.event.deleted
         runs-on: ubuntu-latest
         permissions:
             contents: write
@@ -24,34 +25,23 @@ jobs:
             - name: Build plugin
               run: |
                   pnpm install --frozen-lockfile
+                  python3 -B scripts/test_release.py
                   pnpm test
                   pnpm run build
 
-            - name: Check tag matches manifest version
-              run: |
-                  tag="${GITHUB_REF#refs/tags/}"
-                  version="$(node -p "require('./manifest.json').version")"
-                  [ "$tag" = "$version" ] || { echo "tag $tag != manifest $version"; exit 1; }
+            - name: Check tag and package plugin
+              run: python3 scripts/release.py "$GITHUB_REF_NAME"
 
-            - name: Check for optional styles
-              id: styles
-              run: |
-                  [ -f styles.css ] && echo "exists=true" >> "$GITHUB_OUTPUT" || echo "exists=false" >> "$GITHUB_OUTPUT"
-
+            # Private repositories on GitHub Free cannot issue attestations.
             - name: Attest build provenance
+              if: github.event.repository.visibility == 'public'
               uses: actions/attest@v4
               with:
-                  subject-path: |
-                      main.js
-                      ${{ steps.styles.outputs.exists == 'true' && 'styles.css' || '' }}
+                  subject-path: 'dist/*'
 
-            - name: Create release
+            - name: Publish release
               env:
-                  GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+                  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
               run: |
-                  tag="${GITHUB_REF#refs/tags/}"
-
-                  gh release create "$tag" \
-                    --title="$tag" \
-                    --draft \
-                    main.js manifest.json ${{ steps.styles.outputs.exists == 'true' && 'styles.css' || '' }}
+                  gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes \
+                    --title "$GITHUB_REF_NAME" dist/*
