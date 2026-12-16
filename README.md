@@ -99,6 +99,8 @@ On a clean `main`, run `pnpm version X.Y.Z --tag-version-prefix=''` with the des
 
 **Pushing a new `X.Y.Z` tag publishes automatically.** The tag must match `manifest.json` exactly, with no `v` prefix. After tests, build and ZIP verification, GitHub publishes generated release notes, `picgo-<version>.zip`, and separate `main.js`, `manifest.json` and optional `styles.css` assets for Obsidian and BRAT. No draft approval is needed. Use a new version for corrections.
 
+For an alpha, use `X.Y.Z-alpha` throughout. GitHub marks it as a pre-release, not the latest stable release.
+
 ## License
 
 [MIT](LICENSE)

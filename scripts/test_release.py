@@ -38,6 +38,17 @@ class ReleaseTests(unittest.TestCase):
         (self.root / 'styles.css').write_bytes(b'/* styles */')
         self.check_assets(['main.js', 'manifest.json', 'styles.css'])
 
+    def test_alpha_archive_requires_an_exact_version_match(self):
+        tag = '0.1.0-alpha'
+        with self.assertRaises(ValueError):
+            prepare(tag, self.root)
+        (self.root / 'manifest.json').write_text('{"id":"picgo","version":"0.1.0-alpha"}')
+        with self.assertRaises(ValueError):
+            prepare('0.1.0', self.root)
+        prepare(tag, self.root)
+        with ZipFile(self.dist / 'picgo-0.1.0-alpha.zip') as archive:
+            self.assertEqual(json.loads(archive.read('picgo/manifest.json'))['version'], tag)
+
     def test_wrong_version_or_invalid_tag(self):
         for tag in ['1.2.4', 'v1.2.3', '1.2.3-beta', '1.02.3', '1.2', '1/2/3']:
             with self.subTest(tag=tag):

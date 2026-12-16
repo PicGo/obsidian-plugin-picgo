@@ -99,6 +99,8 @@ PICGO_HUB_DIR=$HOME/Project/picgo-hub timeout 180 pnpm vitest run test/hub-contr
 
 **推送新标签 `X.Y.Z` 即自动发布**，标签不带 `v` 前缀，且必须与 `manifest.json` 的版本完全一致。测试、构建和 ZIP 校验通过后，GitHub 自动生成更新日志并发布 `picgo-<版本号>.zip`，同时为 Obsidian 和 BRAT 提供独立的 `main.js`、`manifest.json` 和可选的 `styles.css`。不需要手动确认草稿。修正已发布版本时请使用新版本号。
 
+发布 Alpha 版时，版本号与标签都使用 `X.Y.Z-alpha`。GitHub 会将其标记为预发布版，不替代最新稳定版。
+
 ## 许可证
 
 [MIT](LICENSE)

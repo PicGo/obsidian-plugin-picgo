@@ -25,8 +25,8 @@ def prepare(tag: str, root: Path) -> None:
     except (OSError, ValueError) as error:
         raise ValueError(f'Cannot read manifest.json: {error}') from error
     number = r'(?:0|[1-9][0-9]*)'
-    if not re.fullmatch(fr'{number}\.{number}\.{number}', tag) or tag != manifest['version']:
-        raise ValueError(f'Expected a bare x.y.z tag matching manifest version {manifest["version"]}')
+    if not re.fullmatch(fr'{number}\.{number}\.{number}(?:-alpha)?', tag) or tag != manifest['version']:
+        raise ValueError(f'Expected x.y.z or x.y.z-alpha matching manifest version {manifest["version"]}')
     if manifest['id'] != 'picgo':
         raise ValueError('Plugin id must match the picgo/ installation directory')
     if not (root / 'main.js').stat().st_size:
