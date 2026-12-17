@@ -108,17 +108,19 @@ export function scriptCounts(markdown: string) {
 }
 
 /**
- * A language for a page whose note does not name one. CJK text wins when it is at least as present as other words;
- * kana means Japanese, Hangul Korean, other Han Chinese (Traditional only if Obsidian is set to it). Otherwise the
- * Obsidian language is used if it is not a CJK one, else English.
+ * A language for a page whose note does not name one. CJK text wins when it is at least as present as other words.
+ * Within it, Hangul in the majority means Korean. Japanese mixes kana with many Han characters, so kana is judged by
+ * its share: normal Japanese prose is far above 20%, while Japanese titles quoted in Chinese (or words in a Korean
+ * note) stay below it. The rest is Chinese, Traditional only if Obsidian is set to it. Without CJK text the Obsidian
+ * language is used if it is not a CJK one, else English.
  */
 export function inferLanguage(body: string, obsidianLanguage?: string): string {
 	const ui = uiLanguage(obsidianLanguage);
 	const { kana, hangul, han, words } = scriptCounts(body);
 	const cjk = kana + hangul + han;
 	if (cjk > 0 && cjk >= words) {
-		if (kana >= Math.max(2, cjk * 0.05) || (kana > 0 && ui?.startsWith('ja'))) return 'ja';
-		if (hangul > han) return 'ko';
+		if (hangul > cjk / 2) return 'ko';
+		if (kana >= cjk * 0.2) return 'ja';
 		return han > 0 ? chineseVariant(ui) : 'ja';
 	}
 	if (words === 0 && ui) return ui;
