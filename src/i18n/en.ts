@@ -15,10 +15,6 @@ export const en = {
 	'route.restore': 'Restore the link to page {{id}}? Check the page first. Run publish again to continue.',
 	'route.forget': 'I checked. Allow a new page next time',
 	'route.bind': 'Restore page link',
-	'settings.environment': 'Environment',
-	'settings.environmentDesc': 'Which PicGo server to sign in to. Leave as is unless you are testing.',
-	'settings.environmentProduction': 'PicGo Cloud',
-	'settings.environmentStaging': 'Staging (developers)',
 	'settings.environmentChanged': 'Environment changed. Sign in again.',
 	'settings.clearUploadCache': 'Clear upload cache',
 	'settings.clearUploadCacheDesc': 'Re-upload attachments on the next publish, for example after deleting them from the album.',
@@ -201,4 +197,7 @@ export const en = {
 	'signin.images': 'Uploading with your PicGo Cloud account needs you to sign in on this device. You can also choose another upload method in the plugin settings.',
 	'signin.imagesStay': 'Images still go through {{method}}; only the page uses the account.',
 	'signin.continue': 'Finish signing in in the browser; this continues by itself afterwards. If the browser cannot return to Obsidian, sign in with a code.',
+	'settings.stagingActive': 'Staging environment (developers)',
+	'settings.stagingActiveDesc': 'Sign-in and pages use dev-api.picgo.app. Switch back to use your PicGo Cloud account.',
+	'settings.useProduction': 'Switch to PicGo Cloud',
 };

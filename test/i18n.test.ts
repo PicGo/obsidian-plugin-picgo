@@ -12,14 +12,14 @@ describe('i18n', () => {
 
 	it('uses Chinese for zh* languages', () => {
 		setLocale('zh-TW');
-		expect(t('settings.environment')).toBe(zh['settings.environment']);
+		expect(t('settings.account')).toBe(zh['settings.account']);
 		setLocale('zh');
-		expect(t('settings.environment')).toBe(zh['settings.environment']);
+		expect(t('settings.account')).toBe(zh['settings.account']);
 	});
 
 	it('uses English for other languages', () => {
 		setLocale('fr');
-		expect(t('settings.environment')).toBe(en['settings.environment']);
+		expect(t('settings.account')).toBe(en['settings.account']);
 	});
 
 	it('fills {{name}} placeholders', () => {

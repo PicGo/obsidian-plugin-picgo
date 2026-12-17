@@ -51,18 +51,18 @@ export class PicGoSettingTab extends PluginSettingTab {
 		imageSettings(containerEl, this.app);
 
 		new Setting(containerEl).setName(t('settings.advanced')).setHeading();
-		new Setting(containerEl)
-			.setName(t('settings.environment'))
-			.setDesc(t('settings.environmentDesc'))
-			.addDropdown((dropdown) =>
-				dropdown
-					.addOption('production', t('settings.environmentProduction'))
-					.addOption('staging', t('settings.environmentStaging'))
-					.setValue(getEnvironment(this.session.data.environment).id)
-					.onChange((value) =>
-						this.session.attempt('switch environment failed', () => this.session.setEnvironment(getEnvironment(value).id)),
-					),
-			);
+		// No environment choice for users. Developers set `"environment": "staging"` in data.json; while it is on,
+		// this row is the way back to PicGo Cloud.
+		if (getEnvironment(this.session.data.environment).id === 'staging') {
+			new Setting(containerEl)
+				.setName(t('settings.stagingActive'))
+				.setDesc(t('settings.stagingActiveDesc'))
+				.addButton((button) =>
+					button
+						.setButtonText(t('settings.useProduction'))
+						.onClick(() => void this.session.attempt('switch environment failed', () => this.session.setEnvironment('production'))),
+				);
+		}
 
 		new Setting(containerEl)
 			.setName(t('settings.clearUploadCache'))

@@ -26,7 +26,7 @@
 
 在插件设置里选择 **上传方式**，每台设备单独保存，登录或退出登录都不会改变它。
 
-- **PicGo Cloud 账号**（默认）：图片上传到 PicGo Cloud 相册，页面用插件里登录的账号发布。测试环境只能用这种方式。
+- **PicGo Cloud 账号**（默认）：图片上传到 PicGo Cloud 相册，页面用插件里登录的账号发布。
 - **PicGo 桌面端**：图片上传到 PicGo 桌面端配置的图床。启动 PicGo 并开启 Server，填写 **PicGo Server 上传地址**（默认 `http://127.0.0.1:36677/upload`）。加上 `?uploader=…&configName=…`（或 `configId`）可以指定 PicGo 默认图床以外的图床。未开启远程服务器模式时只接受本机地址。可选填写 Server 密钥，然后点 **检测连接**。PicGo 3.1+ 登录了 PicGo Cloud 时页面通过桌面端发布，否则用插件账号发布。桌面端没有运行时，上传图片会直接提示，不会改传到别处；页面仍可用插件账号发布，确认框会写明文件上传到哪里。
 - **远程服务器模式**（属于 **PicGo 桌面端**，手机上这一项叫 **远程 PicGo Server**）：PicGo Server 运行在另一台电脑上时，填写它的 `http://` 或 `https://` 上传地址，同样支持查询参数。图片以 multipart 表单（PicGo Server 读取的 `files` 字段）发送，单独保存的远程密钥放在 `X-PicGo-Secret` 中。插件不会向这台服务器发送任何其他请求：没有心跳、没有检测连接、也没有页面请求，所以页面用插件账号发布。使用 `http://` 时图片和密钥是明文传输，设置里会提示；不在自己局域网内请用 `https://`。电脑上从不跟随重定向；手机上 Obsidian 的请求接口会跟随重定向，请填写最终地址。
 - **PicGo-Core**：图片由命令行 `picgo` 按它的配置文件上传（`picgo upload --format json`，3.0 以前的版本从普通输出里读取链接）。Obsidian 找不到 `picgo` 时请填写完整路径。页面用插件账号发布。
@@ -78,7 +78,7 @@
   - `api.picgo.app`：API（登录、页面，以及通过 `POST /api/upload/presign` 和 `POST /api/album-items/complete` 进行公开上传）；
   - API 为每个上传文件返回的存储地址（预签名 URL，文件直接发送到那里）。
 
-  开发者可以在插件设置中切换到 staging 环境，它使用 `dev-cloud.picgo.app` 登录、`dev-api.picgo.app` 作为 API。除非在测试，请保持 PicGo Cloud。
+  插件始终使用 PicGo Cloud，没有环境设置。仅供开发：关闭 Obsidian 后在插件的 `data.json` 中设置 `"environment": "staging"`，会改用 `dev-cloud.picgo.app` 登录、`dev-api.picgo.app` 作为 API，只通过该账号上传，并在设置中显示 **切换到 PicGo Cloud** 按钮用于切回。
 - **发送的内容。** 确认后，插件会上传笔记引用且未缓存的文件，并发送笔记标题和转换后的 Markdown，其中包含媒体 URL。任何拿到已上传文件链接的人都可以打开该文件，即使你在上传后中止发布。页面草稿总会带上固定的 `picgo-client: obsidian` 标记（不会写进你的笔记）。登录时，你的设备名称（默认根据平台生成，可以修改）会随令牌交换请求（`POST /api/tokens/exchange`）发送给 PicGo Cloud，并显示在 PicGo Cloud Portal 的「已登录的设备」列表中。`%%注释%%`、HTML 注释和未被引用的文件不会被发送。笔记的 frontmatter 属性中，只会发送标题和页面选项（`lang`、`template`、`font`、`outline`）。
 - **写入 vault 的内容。** 图片命令与已授权的自动处理可插入或替换图片链接、创建附件。页面发布不改正文，确认后直连会在创建页面前写 `picgo-page`，本机发布则在桌面端保存草稿返回 ID 后写入。发布成功后再写 `picgo-url`。桌面端会在插件的 `staging/` 下暂存转换稿，可能被同步工具复制。若保存中断请先核对「我的页面」再新建。撤回不删除已上传的图片，需到实际图床管理。
 - **设备设置。** 可选的本地服务密钥与 Cloud 令牌分开存入 Obsidian 安全存储。上传方式、上传地址、PicGo-Core 命令和配置文件、自动处理偏好、最近上传的链接和待恢复的页面任务 ID 存在本机。

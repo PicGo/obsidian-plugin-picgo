@@ -17,10 +17,6 @@ export const zh = {
 	'route.restore': '是否重新关联页面 {{id}}？请先核对该页面，关联后需重新执行发布。',
 	'route.forget': '已核对，下次允许新建',
 	'route.bind': '恢复页面关联',
-	'settings.environment': '环境',
-	'settings.environmentDesc': '选择要登录的 PicGo 服务器。除非在测试，否则保持默认即可。',
-	'settings.environmentProduction': 'PicGo Cloud',
-	'settings.environmentStaging': '测试环境（开发者）',
 	'settings.environmentChanged': '环境已切换，请重新登录。',
 	'settings.clearUploadCache': '清空上传缓存',
 	'settings.clearUploadCacheDesc': '下次发布时重新上传附件，例如在相册里删除过文件之后。',
@@ -200,4 +196,7 @@ export const zh = {
 	'signin.images': '用 PicGo Cloud 账号上传需要先在这台设备上登录。也可以在插件设置中换一种上传方式。',
 	'signin.imagesStay': '图片仍通过 {{method}} 上传，只有页面使用这个账号。',
 	'signin.continue': '在浏览器中完成登录后会自动继续。如果浏览器无法跳回 Obsidian，请改用验证码登录。',
+	'settings.stagingActive': '测试环境（开发者）',
+	'settings.stagingActiveDesc': '登录和页面使用 dev-api.picgo.app。切换回去即可使用 PicGo Cloud 账号。',
+	'settings.useProduction': '切换到 PicGo Cloud',
 } satisfies Record<MessageKey, string>;
