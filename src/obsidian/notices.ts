@@ -1,12 +1,21 @@
-import { Notice } from 'obsidian';
+import { Notice, Platform } from 'obsidian';
+import { openInBrowser } from '../external-link';
 import { t, type MessageKey } from '../i18n';
 import { describeUnknownError, isKnownError, toUserError, type UserLink } from '../publish/user-error';
 
 const DEFAULT_DURATION_MS = 8000;
 
-/** Opens a web page in the system browser. */
+/** Opens a web page in the system's default browser, never in Obsidian's Web viewer; see `openInBrowser`. */
 export function openExternal(url: string): void {
-	window.open(url, '_blank');
+	void openInBrowser(url, {
+		desktop: Platform.isDesktop,
+		loadShell: async () => {
+			if (!Platform.isDesktop) return null;
+			const { shell } = await import('electron');
+			return shell;
+		},
+		windowOpen: (target) => window.open(target, '_blank'),
+	});
 }
 
 /** A notice with a message and clickable links (the links open in the browser). */
@@ -17,7 +26,12 @@ export function showNotice(message: string, links: UserLink[] = [], duration = D
 			fragment.createSpan({ text: message });
 			for (const link of links) {
 				fragment.createEl('br');
-				fragment.createEl('a', { text: link.label, href: link.url });
+				const anchor = fragment.createEl('a', { text: link.label, href: link.url });
+				// Through the system browser too, not whatever Obsidian does with a clicked link.
+				anchor.addEventListener('click', (event) => {
+					event.preventDefault();
+					openExternal(link.url);
+				});
 			}
 		}),
 		duration,
