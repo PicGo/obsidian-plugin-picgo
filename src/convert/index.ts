@@ -13,6 +13,7 @@ import { AssetRegistry } from './assets';
 import { convertCalloutsStep } from './callouts';
 import { convertEmbedsStep } from './embeds';
 import { pageFrontmatter, pageTitle, stripFrontmatter } from './frontmatter';
+import { pageLanguage, titleHeading } from './page-defaults';
 import { convertLinksStep } from './links';
 import { normalizeLabel } from './inline-syntax';
 import { splitSegments, type Segment } from './segments';
@@ -164,9 +165,15 @@ export function convertNote(input: ConvertInput): ConvertResult {
 		}
 	}
 
+	const body = lines.join('\n');
+	const title = pageTitle(input.properties, input.fileBasename);
+	const defaults = input.pageDefaults;
+	const properties = defaults
+		? { ...input.properties, lang: pageLanguage(input.properties, body, defaults.obsidianLanguage) }
+		: input.properties;
 	return {
-		markdown: pageFrontmatter(input.properties) + lines.join('\n'),
-		title: pageTitle(input.properties, input.fileBasename),
+		markdown: pageFrontmatter(properties) + (defaults ? titleHeading(body, title) : '') + body,
+		title,
 		assets: assets.list(),
 		degradations,
 	};

@@ -218,4 +218,20 @@ describe.skipIf(!hubDir)('Hub page compiler contract', () => {
 		expect(document.hideOutline).toBe(true);
 		expect(result.markdown).toContain('// CODE-KEEP %%not a comment%% and ![[img.png]] and ==not highlight==');
 	});
+
+	it('gives the Hub an inferred language and a plain-text title heading', () => {
+		const page = convertNote({
+			text: '正文第一段，没有标题。\n\n## 小节\n',
+			fileBasename: 'PicGo 2.4.x *版本* [更新] <相关> #1',
+			properties: {},
+			resolver,
+			nonce,
+			pageDefaults: { obsidianLanguage: 'en' },
+		});
+		const document = hub.compilePageMarkdown(page.markdown);
+		expect(document.lang).toBe('zh-CN');
+		const serialized = JSON.stringify(document.nodes);
+		expect(serialized).toContain('"tag":"h1"');
+		expect(serialized).toContain('PicGo 2.4.x *版本* [更新] <相关> #1');
+	});
 });

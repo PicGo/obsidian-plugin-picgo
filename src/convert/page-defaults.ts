@@ -1,0 +1,134 @@
+/**
+ * What a page needs that an Obsidian note usually leaves implicit: the title shown in the page body (Obsidian
+ * shows the file name above the note, PicGo Pages only render the Markdown) and the page language (PicGo Pages
+ * fall back to English without a `lang` property).
+ */
+
+const FENCE = /^ {0,3}(`{3,}|~{3,})/;
+
+/** Lines outside fenced code blocks. */
+function proseLines(markdown: string): string[] {
+	const lines: string[] = [];
+	let fence: string | null = null;
+	for (const line of markdown.split('\n')) {
+		const marker = FENCE.exec(line)?.[1];
+		if (fence) {
+			if (marker && marker[0] === fence[0] && marker.length >= fence.length && line.trim() === marker) fence = null;
+			continue;
+		}
+		if (marker) {
+			fence = marker;
+			continue;
+		}
+		lines.push(line);
+	}
+	return lines;
+}
+
+function atxH1(line: string): string | null {
+	const match = /^ {0,3}#(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$/.exec(line);
+	return match ? (match[1] ?? '').trim() : null;
+}
+
+/** Text of every level-one heading outside code, in order. `first` says whether the body starts with one. */
+export function levelOneHeadings(markdown: string): { first: boolean; texts: string[] } {
+	const lines = proseLines(markdown);
+	const texts: string[] = [];
+	let first: boolean | null = null;
+	for (const [index, line] of lines.entries()) {
+		let text = atxH1(line);
+		// Setext: a paragraph line underlined with `=`.
+		if (text === null && line.trim() && !/^ {0,3}[#>\-*+|]/.test(line) && /^ {0,3}=+[ \t]*$/.test(lines[index + 1] ?? '')) {
+			text = line.trim();
+		}
+		if (first === null && line.trim() && !/^ {0,3}=+[ \t]*$/.test(line)) first = text !== null;
+		if (text !== null) texts.push(text);
+	}
+	return { first: first ?? false, texts };
+}
+
+const normalize = (text: string) => text.replace(/\\(.)/g, '$1').replace(/\s+/g, ' ').trim().toLowerCase();
+
+/** Escapes what could turn a title into something other than plain heading text. */
+export function headingText(title: string): string {
+	return title.replace(/[\r\n]+/g, ' ').replace(/[\\`*_[\]<>~|$&#!]/g, '\\$&');
+}
+
+/**
+ * `# title` for the top of the page, unless the note already starts with a level-one heading or has one that
+ * says the same as the title.
+ */
+export function titleHeading(body: string, title: string): string {
+	if (!title.trim()) return '';
+	const { first, texts } = levelOneHeadings(body);
+	if (first || texts.some((text) => normalize(text) === normalize(title))) return '';
+	return `# ${headingText(title)}\n\n`;
+}
+
+function validLanguage(value: string): string | null {
+	try {
+		return new Intl.Locale(value).toString();
+	} catch {
+		return null;
+	}
+}
+
+/** Obsidian's `zh` is Simplified Chinese; everything else is already a language tag. */
+function uiLanguage(language: string | undefined): string | null {
+	if (!language) return null;
+	if (language.toLowerCase() === 'zh') return 'zh-CN';
+	return validLanguage(language);
+}
+
+function chineseVariant(language: string | null): string {
+	if (!language) return 'zh-CN';
+	const locale = new Intl.Locale(language);
+	if (locale.language !== 'zh') return 'zh-CN';
+	const traditional = locale.script ? locale.script === 'Hant' : ['TW', 'HK', 'MO'].includes(locale.region ?? '');
+	return traditional ? 'zh-TW' : 'zh-CN';
+}
+
+/** Characters per script in the prose of `markdown`, without code, URLs and HTML tags. */
+export function scriptCounts(markdown: string) {
+	const text = proseLines(markdown)
+		.join('\n')
+		.replace(/`[^`\n]*`/g, ' ')
+		.replace(/<[^>\n]*>/g, ' ')
+		.replace(/\]\([^)\n]*\)/g, ']')
+		.replace(/\b[a-z][\w+.-]*:\/\/\S+/gi, ' ');
+	const count = (value: string, pattern: RegExp) => value.match(pattern)?.length ?? 0;
+	const cjk = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu;
+	return {
+		kana: count(text, /[\p{Script=Hiragana}\p{Script=Katakana}]/gu),
+		hangul: count(text, /\p{Script=Hangul}/gu),
+		han: count(text, /\p{Script=Han}/gu),
+		/** Words, not letters: one CJK character carries about as much as one word. */
+		words: count(text.replace(cjk, ' '), /[\p{L}\p{M}]+/gu),
+	};
+}
+
+/**
+ * A language for a page whose note does not name one. CJK text wins when it is at least as present as other words;
+ * kana means Japanese, Hangul Korean, other Han Chinese (Traditional only if Obsidian is set to it). Otherwise the
+ * Obsidian language is used if it is not a CJK one, else English.
+ */
+export function inferLanguage(body: string, obsidianLanguage?: string): string {
+	const ui = uiLanguage(obsidianLanguage);
+	const { kana, hangul, han, words } = scriptCounts(body);
+	const cjk = kana + hangul + han;
+	if (cjk > 0 && cjk >= words) {
+		if (kana >= Math.max(2, cjk * 0.05) || (kana > 0 && ui?.startsWith('ja'))) return 'ja';
+		if (hangul > han) return 'ko';
+		return han > 0 ? chineseVariant(ui) : 'ja';
+	}
+	if (words === 0 && ui) return ui;
+	if (ui && !/^(zh|ja|ko)\b/.test(ui)) return ui;
+	return 'en';
+}
+
+/** The `lang` the note names, else an inferred one. */
+export function pageLanguage(properties: Record<string, unknown>, body: string, obsidianLanguage?: string): string {
+	const lang = properties.lang;
+	if (typeof lang === 'string' && lang.trim()) return lang.trim();
+	return inferLanguage(body, obsidianLanguage);
+}

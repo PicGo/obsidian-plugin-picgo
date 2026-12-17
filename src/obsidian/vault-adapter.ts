@@ -1,4 +1,4 @@
-import { normalizePath, type App, type TFile } from 'obsidian';
+import { getLanguage, normalizePath, type App, type TFile } from 'obsidian';
 import { FM_PAGE, FM_URL } from '../constants';
 import type { LinkResolver } from '../convert/types';
 import type { ConvertInput } from '../convert/types';
@@ -67,6 +67,7 @@ export class VaultNoteAccess implements NoteAccess {
 			fileBasename: this.file.basename,
 			properties: frontmatterOf(this.app, this.file) ?? {},
 			resolver: createLinkResolver(this.app, this.file.path),
+			pageDefaults: { obsidianLanguage: getLanguage() },
 		};
 	}
 

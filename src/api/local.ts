@@ -1,14 +1,16 @@
 import { HubError } from './errors';
 import type { HttpRequest, Transport } from './transport';
 import type { PageDetail } from './pages';
+import type { UploadMode, UploadRoute } from '../upload-mode';
 
 export type UploadFile = { fileName: string; contentType: string | null; bytes: ArrayBuffer };
-export type Route = 'local' | 'cloud' | null;
+/** `local` is the PicGo app's server, `core` the PicGo-Core command line. Pages are only ever `local` or `cloud`. */
+export type Route = 'local' | 'cloud' | 'core' | null;
 export interface Routes {
 	upload: Route;
 	pages: Route;
 	page?: PageDetail;
-	reason?: 'secret' | 'login' | 'version' | 'account' | 'offline';
+	reason?: 'secret' | 'login' | 'version' | 'account' | 'offline' | 'signin';
 }
 
 export function validHttps(value: unknown): value is string {
@@ -38,13 +40,15 @@ export function pageInfo(value: unknown): PageDetail {
 
 export class LocalServer {
 	readonly origin: string;
+	readonly port: number;
 	constructor(
-		readonly port: number,
+		readonly route: UploadRoute,
 		private readonly secret: string,
 		private readonly send: Transport,
 	) {
-		if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid port');
-		this.origin = `http://127.0.0.1:${port}`;
+		if (!Number.isInteger(route.port) || route.port < 1 || route.port > 65535) throw new Error('Invalid port');
+		this.port = route.port;
+		this.origin = `http://127.0.0.1:${route.port}`;
 	}
 
 	private async request(path: string, input: Pick<HttpRequest, 'method' | 'body' | 'contentType'>) {
@@ -72,7 +76,7 @@ export class LocalServer {
 		const name = file.fileName.replace(/[\\/\r\n"]/g, '-');
 		form.append('files', new Blob([file.bytes], { type: file.contentType ?? 'application/octet-stream' }), name);
 		const payload = new Response(form);
-		const { result, items } = await this.request('/upload', {
+		const { result, items } = await this.request(this.route.path, {
 			method: 'POST',
 			contentType: payload.headers.get('content-type')!,
 			body: await payload.arrayBuffer(),
@@ -110,7 +114,7 @@ export class LocalServer {
 	// so 404 is normal, whereas 401 means no file bytes should be sent to this server.
 	async uploadBlocked(): Promise<boolean> {
 		try {
-			await this.request('/upload', { method: 'GET' });
+			await this.request(this.route.path, { method: 'GET' });
 		} catch (error) {
 			if (error instanceof HubError) return error.status === 401 || error.status === 403;
 			return true;
@@ -132,20 +136,36 @@ export class LocalServer {
 	}
 }
 
-/** An omitted id requests uploads only. A Pages login error doesn't disable a third-party uploader. */
-export async function selectRoutes(server: LocalServer | null, signedIn: boolean, id?: string | null): Promise<Routes> {
+/**
+ * Chooses the upload and Pages routes before anything is written. An omitted id requests uploads only.
+ *
+ * - `cloud`: both go through this plugin's PicGo Cloud account.
+ * - `core`: images go through PicGo-Core; pages through this plugin's account.
+ * - `app`: images go through the PicGo app's upload route. Pages go through the app when it is signed in to PicGo
+ *   Cloud, else through this plugin's account. When the app cannot be used at all, a page and its files can still
+ *   go to PicGo Cloud with this plugin's account; a plain image upload is refused instead of changing image host.
+ */
+export async function selectRoutes(
+	mode: UploadMode,
+	server: LocalServer | null,
+	signedIn: boolean,
+	id?: string | null,
+): Promise<Routes> {
 	const fallback = signedIn ? 'cloud' : null;
-	const remote: Routes = { upload: fallback, pages: fallback };
-	if (!server || !(await server.alive())) return { ...remote, reason: 'offline' };
-	if (id === undefined)
-		return (await server.uploadBlocked()) ? { ...remote, reason: 'secret' } : { upload: 'local', pages: null };
+	const signin = signedIn ? {} : { reason: 'signin' as const };
+	if (mode === 'core') return { upload: 'core', pages: fallback, ...signin };
+	if (mode === 'cloud' || !server) return { upload: fallback, pages: fallback, ...signin };
+	const remote = (reason: 'offline' | 'secret'): Routes =>
+		id === undefined ? { upload: null, pages: null, reason } : { upload: fallback, pages: fallback, reason };
+	if (!(await server.alive())) return remote('offline');
+	if (id === undefined) return (await server.uploadBlocked()) ? remote('secret') : { upload: 'local', pages: null };
 	try {
 		const page = await server.findPage(id);
 		if (id && !page) return { upload: 'local', pages: fallback, reason: 'account' };
 		return { upload: 'local', pages: 'local', page };
 	} catch (error) {
 		const login = error instanceof HubError && error.code === 'PAGE_LOGIN_REQUIRED';
-		if (!login && error instanceof HubError && error.status === 401) return { ...remote, reason: 'secret' };
+		if (!login && error instanceof HubError && error.status === 401) return remote('secret');
 		return { upload: 'local', pages: fallback, reason: login ? 'login' : 'version' };
 	}
 }

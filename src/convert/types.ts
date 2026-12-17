@@ -38,6 +38,12 @@ export interface ConvertInput {
 	resolver: LinkResolver;
 	/** A fresh 16-digit lowercase hexadecimal token for this conversion. */
 	nonce: string;
+	/**
+	 * When given, the page gets what the note leaves implicit: a `lang` when the note has none (inferred from the
+	 * text, then from `obsidianLanguage`) and a level-one heading with the title when the note does not start with
+	 * one. Without it the note is converted as it is.
+	 */
+	pageDefaults?: { obsidianLanguage?: string };
 }
 
 export interface ConvertResult {

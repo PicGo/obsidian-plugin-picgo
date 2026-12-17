@@ -92,9 +92,9 @@ describe('sha256Hex', () => {
 
 describe('describeDegradations', () => {
 	it('lists only kinds that occurred, in English or Chinese', () => {
-		expect(describeDegradations({ math: 2, highlight: 0 })).toEqual(['Math formulas shown as code: 2']);
+		expect(describeDegradations({ math: 2, highlight: 0 })).toEqual(['Math formulas appear as code: 2']);
 		setLocale('zh');
-		expect(describeDegradations({ unpublishedLink: 1 })).toEqual(['以文字显示的未发布笔记链接：1']);
+		expect(describeDegradations({ unpublishedLink: 1 })).toEqual(['1 个链接指向尚未发布的笔记，会显示为普通文字。先发布那些笔记即可保留链接']);
 		expect(describeDegradations({})).toEqual([]);
 	});
 });

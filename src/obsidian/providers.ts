@@ -1,27 +1,62 @@
-import { Platform, Setting } from 'obsidian';
+import { Platform } from 'obsidian';
 import { desktopTransport } from '../api/desktop';
+import { CoreError, CoreUploader } from '../api/core';
+import { coreRunner, coreTempWriter, type NodeModules } from '../api/core-desktop';
 import { LocalServer, selectRoutes, type Routes, type UploadFile } from '../api/local';
 import { uploadPublicFile } from '../api/uploads';
 import { obsidianTransport } from '../api/transport-obsidian';
 import { t } from '../i18n';
 import { PublishError } from '../publish/flow';
-import { showNotice } from './notices';
+import {
+	cachePrefixOf,
+	LS_UPLOAD_MODE,
+	storedCoreSettings,
+	storedUploadRoute,
+	uploadModeOf,
+	type UploadMode,
+	type UploadRoute,
+} from '../upload-mode';
 import type { Session } from './session';
 
-const PORT = 'picgo-server-port';
-const secretId = (port: number) => `picgo-server-${port}`;
-function portOf(session: Session): number {
-	const port: unknown = session.app.loadLocalStorage(PORT);
-	return typeof port === 'number' && Number.isInteger(port) && port > 0 && port <= 65535 ? port : 36677;
+export const secretId = (port: number) => `picgo-server-${port}`;
+
+/** The PicGo app and PicGo-Core only run next to a desktop Obsidian, and only against production. */
+export function localModesAvailable(session: Session): boolean {
+	return Platform.isDesktop && session.env.id === 'production';
 }
 
-async function localServer(session: Session) {
+export function uploadMode(session: Session): UploadMode {
+	return uploadModeOf(session.app.loadLocalStorage(LS_UPLOAD_MODE), localModesAvailable(session));
+}
+
+export function uploadRoute(session: Session): UploadRoute {
+	return storedUploadRoute((key) => session.app.loadLocalStorage(key));
+}
+
+export function coreSettings(session: Session) {
+	return storedCoreSettings((key) => session.app.loadLocalStorage(key));
+}
+
+export async function localServer(session: Session): Promise<LocalServer | null> {
 	if (Platform.isDesktop && session.env.id === 'production') {
-		const port = portOf(session);
-		const secret = session.app.secretStorage.getSecret(secretId(port)) ?? '';
-		return new LocalServer(port, secret, desktopTransport(await import('http')));
+		const route = uploadRoute(session);
+		const secret = session.app.secretStorage.getSecret(secretId(route.port)) ?? '';
+		return new LocalServer(route, secret, desktopTransport(await import('http')));
 	}
 	return null;
+}
+
+export async function coreUploader(session: Session): Promise<CoreUploader> {
+	if (Platform.isDesktop) {
+		const modules: NodeModules = {
+			childProcess: await import('child_process'),
+			fs: await import('fs/promises'),
+			os: await import('os'),
+			path: await import('path'),
+		};
+		return new CoreUploader(coreSettings(session), coreRunner(modules), coreTempWriter(modules));
+	}
+	throw new Error('PicGo-Core needs desktop Obsidian');
 }
 
 export function routeLabel(routes: Routes): string {
@@ -32,66 +67,40 @@ export function routeLabel(routes: Routes): string {
 }
 
 export function unavailable(routes: Routes): string {
-	const reason = routes.reason;
-	return reason && reason !== 'offline' ? t(`route.${reason}`) : t('route.required');
+	return routes.reason ? t(`route.${routes.reason}`) : t('route.required');
 }
 
 export async function providers(session: Session, pageId?: string | null) {
 	const guard = session.operationGuard();
 	const client = session.client();
-	const server = await localServer(session);
-	const routes = await selectRoutes(server, session.isSignedIn(), pageId);
+	const mode = uploadMode(session);
+	const server = mode === 'app' ? await localServer(session) : null;
+	const routes = await selectRoutes(mode, server, session.isSignedIn(), pageId);
 	guard();
-	const localUpload = routes.upload === 'local' ? server : null;
+	const core = routes.upload === 'core' ? await coreUploader(session) : null;
+	const prefix = cachePrefixOf(mode, uploadRoute(session), coreSettings(session));
 	return {
 		client,
 		server,
 		routes,
 		guard,
-		cachePrefix: localUpload ? `local:${localUpload.port}\n` : '',
+		cachePrefix: routes.upload === 'local' || routes.upload === 'core' ? prefix : '',
 		async upload(file: UploadFile) {
 			guard();
 			if (!routes.upload) throw new PublishError('route.required');
-			if (!localUpload) return uploadPublicFile(client, obsidianTransport, file);
+			if (routes.upload === 'cloud') return uploadPublicFile(client, obsidianTransport, file);
+			if (core) {
+				try {
+					return await core.upload(file);
+				} catch (error) {
+					throw new PublishError('route.coreFailed', { reason: error instanceof CoreError ? error.reason : t('route.coreMissing') });
+				}
+			}
 			try {
-				return await localUpload.upload(file);
+				return await server!.upload(file);
 			} catch {
 				throw new PublishError('route.failed');
 			}
 		},
 	};
-}
-
-export function connectionSettings(el: HTMLElement, session: Session): void {
-	if (!Platform.isDesktop || session.env.id !== 'production') return;
-	new Setting(el).setName(t('route.port')).addText((text) => {
-		text.inputEl.type = 'number';
-		text.setValue(String(portOf(session))).onChange((raw) => {
-			const port = Number(raw);
-			if (Number.isInteger(port) && port > 0 && port <= 65535) session.app.saveLocalStorage(PORT, port);
-		});
-		text.inputEl.onblur = () => text.setValue(String(portOf(session)));
-	});
-	new Setting(el).setName(t('route.secretLabel')).addText((text) => {
-		text.inputEl.type = 'password';
-		text.inputEl.autocomplete = 'off';
-		text.inputEl.onfocus = () =>
-			text.setValue(session.app.secretStorage.getSecret(secretId(portOf(session))) ?? '');
-		text.inputEl.onblur = () => text.setValue('');
-		text.onChange((value) =>
-			session.attempt('secret storage', () => {
-				session.app.secretStorage.setSecret(secretId(portOf(session)), value.trim());
-			}),
-		);
-	});
-	const status = new Setting(el).setName(t('route.check'));
-	status.addButton((button) =>
-		button.setButtonText(t('route.check')).onClick(() =>
-			session.attempt('probe', async () => {
-				const { routes } = await providers(session, null);
-				status.setDesc(routeLabel(routes));
-				if (routes.reason && routes.reason !== 'offline') showNotice(unavailable(routes));
-			}),
-		),
-	);
 }

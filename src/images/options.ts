@@ -14,6 +14,9 @@ export interface ImageOptions extends ImageFormat {
 }
 
 export const OPTIONS_KEY = 'picgo-image-options';
+export const DEFAULT_TEMPORARY_FOLDER = 'picgo-temp';
+/** Default of earlier versions, kept from the plugin these options came from. Moved to the new default on load. */
+const LEGACY_TEMPORARY_FOLDER = 'image-auto-upload-temp';
 
 export function imageOptions(value: unknown): ImageOptions {
 	const v = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
@@ -28,7 +31,8 @@ export function imageOptions(value: unknown): ImageOptions {
 		width: typeof v.width === 'number' && Number.isInteger(v.width) && v.width > 0 && v.width <= 9999 ? v.width : 0,
 		exclude: typeof v.exclude === 'string' ? v.exclude : '',
 		folder: typeof v.folder === 'string' ? v.folder : 'Clippings',
-		temporary: typeof v.temporary === 'string' ? v.temporary : 'image-auto-upload-temp',
+		temporary:
+			typeof v.temporary === 'string' && v.temporary !== LEGACY_TEMPORARY_FOLDER ? v.temporary : DEFAULT_TEMPORARY_FOLDER,
 		delay:
 			typeof v.delay === 'number' && Number.isInteger(v.delay) && v.delay >= 100 && v.delay <= 60000
 				? v.delay

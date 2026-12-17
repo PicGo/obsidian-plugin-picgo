@@ -5,7 +5,9 @@ import { getEnvironment } from './env';
 import { t } from './i18n';
 import { openExternal } from './obsidian/notices';
 import type { Session } from './obsidian/session';
-import { connectionSettings } from './obsidian/providers';
+import { localModesAvailable, uploadMode } from './obsidian/providers';
+import { appSettings, coreSettingsUi } from './obsidian/upload-settings';
+import { LS_UPLOAD_MODE, UPLOAD_MODES, uploadModeOf } from './upload-mode';
 
 export class PicGoSettingTab extends PluginSettingTab {
 	private stopListening: (() => void) | null = null;
@@ -24,9 +26,27 @@ export class PicGoSettingTab extends PluginSettingTab {
 
 		const { containerEl } = this;
 		containerEl.empty();
-		connectionSettings(containerEl, this.session);
+		const mode = uploadMode(this.session);
+
+		if (localModesAvailable(this.session)) {
+			new Setting(containerEl).setName(t('settings.uploadMode')).addDropdown((dropdown) => {
+				for (const option of UPLOAD_MODES) dropdown.addOption(option, t(`mode.${option}`));
+				dropdown.setValue(mode).onChange((value) => {
+					this.app.saveLocalStorage(LS_UPLOAD_MODE, uploadModeOf(value, true));
+					this.display();
+				});
+			});
+			if (mode === 'app') appSettings(containerEl, this.session);
+			if (mode === 'core') coreSettingsUi(containerEl, this.session);
+		}
+
+		const cloud = new Setting(containerEl).setName(t('settings.cloudHeading')).setHeading();
+		if (mode !== 'cloud') cloud.setDesc(t(mode === 'app' ? 'settings.cloudForPagesApp' : 'settings.cloudForPages'));
+		this.accountSettings(containerEl);
+
 		imageSettings(containerEl, this.app);
 
+		new Setting(containerEl).setName(t('settings.advanced')).setHeading();
 		new Setting(containerEl)
 			.setName(t('settings.environment'))
 			.setDesc(t('settings.environmentDesc'))
@@ -41,16 +61,6 @@ export class PicGoSettingTab extends PluginSettingTab {
 			);
 
 		new Setting(containerEl)
-			.setName(t('settings.deviceName'))
-			.setDesc(t('settings.deviceNameDesc'))
-			.addText((text) =>
-				text
-					.setPlaceholder(defaultDeviceName(Platform))
-					.setValue(this.session.deviceName())
-					.onChange((value) => this.session.setDeviceName(value)),
-			);
-
-		new Setting(containerEl)
 			.setName(t('settings.clearUploadCache'))
 			.setDesc(t('settings.clearUploadCacheDesc'))
 			.addButton((button) =>
@@ -58,7 +68,9 @@ export class PicGoSettingTab extends PluginSettingTab {
 					.setButtonText(t('settings.clearUploadCache'))
 					.onClick(() => void this.session.attempt('clear upload cache failed', () => this.session.clearUploadCache())),
 			);
+	}
 
+	private accountSettings(containerEl: HTMLElement): void {
 		const account = new Setting(containerEl).setName(t('settings.account'));
 		if (this.session.isSignedIn()) {
 			account
@@ -89,6 +101,16 @@ export class PicGoSettingTab extends PluginSettingTab {
 					.addButton((button) => button.setButtonText(t('settings.signInManual')).onClick(() => start('manual')));
 			}
 		}
+
+		new Setting(containerEl)
+			.setName(t('settings.deviceName'))
+			.setDesc(t('settings.deviceNameDesc'))
+			.addText((text) =>
+				text
+					.setPlaceholder(defaultDeviceName(Platform))
+					.setValue(this.session.deviceName())
+					.onChange((value) => this.session.setDeviceName(value)),
+			);
 	}
 
 	hide(): void {
