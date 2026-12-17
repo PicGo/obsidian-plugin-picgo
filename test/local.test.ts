@@ -17,8 +17,8 @@ it.each([404, 401, 403])('local upload, cloud pages when Pages returns %i', asyn
 	);
 	expect(await selectRoutes('app', local, true, null)).toMatchObject({ upload: 'local', pages: 'cloud' });
 });
-it('no local access on mobile, staging or missing service', async () => {
-	expect(await selectRoutes('app', null, true, null)).toMatchObject({ upload: 'cloud', pages: 'cloud' });
+it('no local access without a server or with a missing service', async () => {
+	expect(await selectRoutes('app', null, true, null)).toMatchObject({ upload: null, pages: 'cloud', reason: 'noServer' });
 	const offline = new LocalServer(at(36677), '', async () => reply({}));
 	expect(await selectRoutes('app', offline, false, null)).toMatchObject({ upload: null, pages: null, reason: 'offline' });
 });

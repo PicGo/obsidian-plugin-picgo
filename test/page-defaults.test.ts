@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { convertNote } from '../src/convert';
-import { headingText, inferLanguage, levelOneHeadings, pageLanguage, titleHeading } from '../src/convert/page-defaults';
+import { headingText, inferLanguage, titleHeadings, pageLanguage, titleHeading } from '../src/convert/page-defaults';
 import type { LinkResolver } from '../src/convert/types';
 import { pendingInsertion, placeholderId, replacePlaceholder, uploadingText } from '../src/images/placeholder';
 import { imageRefs } from '../src/images/references';
@@ -10,9 +10,19 @@ const convert = (text: string, properties: Record<string, unknown> = {}, obsidia
 	convertNote({ text, fileBasename: 'My note', properties, resolver, nonce: '0123456789abcdef', pageDefaults: { obsidianLanguage } });
 
 describe('title heading', () => {
-	it('adds the title when the note has no level-one heading', () => {
+	it('adds the title when the note starts with neither a level-one nor a level-two heading', () => {
+		expect(titleHeading('Some text\n### Part\n', 'My note')).toBe('# My note\n\n');
+		expect(titleHeading('\n\n### Part\n', 'My note')).toBe('# My note\n\n');
 		expect(titleHeading('Some text\n## Part\n', 'My note')).toBe('# My note\n\n');
-		expect(titleHeading('\n\n## Part\n', 'My note')).toBe('# My note\n\n');
+	});
+
+	it('treats a level-two heading like a level-one heading', () => {
+		expect(titleHeading('## Another title\ntext', 'My note')).toBe('');
+		expect(titleHeading('\n ## Another title ##\n', 'My note')).toBe('');
+		expect(titleHeading('Another title\n---\ntext', 'My note')).toBe('');
+		expect(titleHeading('intro\n\n## My note\n', 'My note')).toBe('');
+		expect(titleHeading('```md\n## My note\n```\nintro', 'My note')).toBe('# My note\n\n');
+		expect(titleHeading('---\n\nintro', 'My note')).toBe('# My note\n\n');
 	});
 
 	it('never repeats a heading the note already starts with', () => {
@@ -29,7 +39,8 @@ describe('title heading', () => {
 
 	it('keeps the title plain text', () => {
 		expect(headingText('a*b_[c]<d> #1 & $x | `y` !')).toBe('a\\*b\\_\\[c\\]\\<d\\> \\#1 \\& \\$x \\| \\`y\\` \\!');
-		expect(levelOneHeadings('# a\n- x\n===\n')).toEqual({ first: true, texts: ['a'] });
+		expect(titleHeadings('# a\n- x\n===\n')).toEqual({ first: true, texts: ['a'] });
+		expect(titleHeadings('### c\n## b\nd\n---\n')).toEqual({ first: false, texts: ['b', 'd'] });
 	});
 });
 

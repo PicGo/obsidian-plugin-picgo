@@ -5,8 +5,10 @@ import { imageOptions, OPTIONS_KEY } from '../images/options';
 import { imageLink } from '../images/references';
 import { isKnownError } from '../publish/user-error';
 import { localLink, rememberImage, saveAttachment, type Services } from './image-files';
+import { insertText, replaceInEditor } from './editor-edits';
 import { showNotice } from './notices';
-import { providers, unavailable } from './providers';
+import { providers } from './providers';
+import { explainNoUpload } from './sign-in';
 import type { Session } from './session';
 
 /** An editor that shows `file` right now, if any. */
@@ -18,17 +20,13 @@ function openEditor(app: App, file: TFile): Editor | null {
 }
 
 /**
- * Replaces the placeholder wherever the note is now: in an open editor (keeping undo and the cursor), else in the
- * file. False when the user removed the placeholder in the meantime.
+ * Replaces the placeholder wherever the note is now: in an open editor (keeping undo, the cursor and the scroll
+ * position), else in the file. False when the user removed the placeholder in the meantime.
  */
 async function fill(app: App, file: TFile, placeholder: string, replacement: string): Promise<boolean> {
 	const editor = openEditor(app, file);
-	if (editor) {
-		const at = editor.getValue().indexOf(placeholder);
-		if (at < 0) return false;
-		editor.replaceRange(replacement, editor.offsetToPos(at), editor.offsetToPos(at + placeholder.length));
-		return true;
-	}
+	// Only the placeholder's own range changes; the cursor and selections stay where the user is.
+	if (editor) return replaceInEditor(editor, placeholder, replacement);
 	if (app.vault.getFileByPath(file.path) !== file) return false;
 	let found = false;
 	await app.vault.process(file, (text) => {
@@ -39,10 +37,13 @@ async function fill(app: App, file: TFile, placeholder: string, replacement: str
 	return found;
 }
 
-/** Puts one uploading placeholder per image at the cursor (after `text`, if any) and returns them. */
-export function insertPlaceholders(editor: Editor, files: File[], text = ''): string[] {
+/**
+ * Puts one uploading placeholder per image, in order, after `text` if any: at `offset` (where something was dropped)
+ * or else at the selection, like a paste. Returns them in the order of `files`.
+ */
+export function insertPlaceholders(editor: Editor, files: File[], text = '', offset?: number | null): string[] {
 	const placeholders = files.map(() => uploadingText(t('images.uploading'), placeholderId(crypto.getRandomValues(new Uint8Array(8)))));
-	editor.replaceSelection(pendingInsertion(text, placeholders));
+	insertText(editor, pendingInsertion(text, placeholders), offset);
 	return placeholders;
 }
 
@@ -69,7 +70,8 @@ export async function uploadPlaceholders(
 			problem = error;
 		}
 	}
-	if (services && !services.routes.upload) showNotice(unavailable(services.routes));
+	// The images are kept in the vault below; the notice says why and offers the sign-in when that is the reason.
+	if (services && !services.routes.upload) await explainNoUpload(session, services.routes);
 	const orphans: string[] = [];
 	let failed = 0;
 	for (const [index, item] of files.entries()) {

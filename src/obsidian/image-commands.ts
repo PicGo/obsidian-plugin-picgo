@@ -8,8 +8,10 @@ import { sha256Hex } from '../publish/hash';
 import { ask } from './confirm-modal';
 import { copyToClipboard } from './publish-command';
 import { createLinkResolver } from './vault-adapter';
+import { applyEdits } from './editor-edits';
 import { ProgressNotice, showNotice } from './notices';
-import { providers, unavailable } from './providers';
+import { providers } from './providers';
+import { explainNoUpload } from './sign-in';
 import type { Session } from './session';
 import { insertPlaceholders, uploadPlaceholders } from './uploading';
 import {
@@ -117,7 +119,8 @@ export async function runImages(
 	}
 	const services = action === 'download' ? null : await providers(session);
 	if (services && !services.routes.upload) {
-		showNotice(unavailable(services.routes));
+		const again = () => session.exclusive(() => runImages(session, file, action, config));
+		await explainNoUpload(session, services.routes, config.automatic ? undefined : again);
 		return;
 	}
 	if (!labels.length) {
@@ -172,7 +175,8 @@ export async function runImages(
 			return;
 		}
 		config.written?.(result.text);
-		if (editor) editor.replaceRange(result.text, { line: 0, ch: 0 }, editor.offsetToPos(source.length));
+		// Only the changed image links are replaced, so the cursor and scroll position stay put.
+		if (editor) applyEdits(editor, result.edits);
 		else
 			await app.vault.process(file, (current) => {
 				if (current !== source) throw new Error('Note changed');
@@ -193,7 +197,8 @@ export async function runImages(
 
 async function copyUploaded(session: Session, file: TFile, services: Awaited<ReturnType<typeof providers>>) {
 	if (!services.routes.upload) {
-		showNotice(unavailable(services.routes));
+		const again = () => session.exclusive(async () => copyUploaded(session, file, await providers(session)));
+		await explainNoUpload(session, services.routes, again);
 		return;
 	}
 	if (!(await confirmImages(session.app, t('images.single'), [file.path], true))) return;
@@ -206,7 +211,7 @@ export async function insertFiles(session: Session, file: TFile, editor: Editor,
 	const source = editor.getValue();
 	const services = await providers(session);
 	if (!services.routes.upload) {
-		showNotice(unavailable(services.routes));
+		await explainNoUpload(session, services.routes, () => session.exclusive(() => insertFiles(session, file, editor, files)));
 		return;
 	}
 	const valid = files.filter((item) => {

@@ -5,9 +5,9 @@ import { getEnvironment } from './env';
 import { t } from './i18n';
 import { openExternal } from './obsidian/notices';
 import type { Session } from './obsidian/session';
-import { localModesAvailable, uploadMode } from './obsidian/providers';
+import { otherModesAvailable, remoteMode, uploadMode } from './obsidian/providers';
 import { appSettings, coreSettingsUi } from './obsidian/upload-settings';
-import { LS_UPLOAD_MODE, UPLOAD_MODES, uploadModeOf } from './upload-mode';
+import { LS_UPLOAD_MODE, uploadModeOf, uploadModes } from './upload-mode';
 
 export class PicGoSettingTab extends PluginSettingTab {
 	private stopListening: (() => void) | null = null;
@@ -28,20 +28,24 @@ export class PicGoSettingTab extends PluginSettingTab {
 		containerEl.empty();
 		const mode = uploadMode(this.session);
 
-		if (localModesAvailable(this.session)) {
+		if (otherModesAvailable(this.session)) {
 			new Setting(containerEl).setName(t('settings.uploadMode')).addDropdown((dropdown) => {
-				for (const option of UPLOAD_MODES) dropdown.addOption(option, t(`mode.${option}`));
+				for (const option of uploadModes(Platform.isDesktop)) {
+					dropdown.addOption(option, t(option === 'app' && !Platform.isDesktop ? 'mode.appMobile' : `mode.${option}`));
+				}
 				dropdown.setValue(mode).onChange((value) => {
-					this.app.saveLocalStorage(LS_UPLOAD_MODE, uploadModeOf(value, true));
+					// Only this choice changes the mode; signing in or out never does.
+					this.app.saveLocalStorage(LS_UPLOAD_MODE, uploadModeOf(value, Platform.isDesktop));
 					this.display();
 				});
 			});
-			if (mode === 'app') appSettings(containerEl, this.session);
+			if (mode === 'app') appSettings(containerEl, this.session, () => this.display());
 			if (mode === 'core') coreSettingsUi(containerEl, this.session);
 		}
 
 		const cloud = new Setting(containerEl).setName(t('settings.cloudHeading')).setHeading();
-		if (mode !== 'cloud') cloud.setDesc(t(mode === 'app' ? 'settings.cloudForPagesApp' : 'settings.cloudForPages'));
+		if (mode === 'core') cloud.setDesc(t('settings.cloudForPages'));
+		else if (mode === 'app') cloud.setDesc(t(remoteMode(this.session) ? 'settings.cloudForPagesRemote' : 'settings.cloudForPagesApp'));
 		this.accountSettings(containerEl);
 
 		imageSettings(containerEl, this.app);

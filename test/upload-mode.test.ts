@@ -5,6 +5,10 @@ import { imageOptions } from '../src/images/options';
 import {
 	cachePrefixOf,
 	DEFAULT_UPLOAD_ROUTE,
+	initialUploadMode,
+	insecureRemote,
+	parseRemoteRoute,
+	uploadModes,
 	LS_LEGACY_PORT,
 	LS_UPLOAD_ROUTE,
 	parseUploadRoute,
@@ -24,6 +28,7 @@ describe('parseUploadRoute', () => {
 			origin: 'http://127.0.0.1:36677',
 			path: '/upload?uploader=github&configName=blog',
 			href: 'http://127.0.0.1:36677/upload?uploader=github&configName=blog',
+			remote: false,
 		});
 		expect(parseUploadRoute(' localhost:4000/upload ')?.href).toBe('http://127.0.0.1:4000/upload');
 		expect(parseUploadRoute('http://127.0.0.1:4000')?.href).toBe('http://127.0.0.1:4000/upload');
@@ -62,13 +67,23 @@ describe('stored settings and migration', () => {
 		expect(storedUploadRoute(store({ [LS_UPLOAD_ROUTE]: 'http://evil.example/upload', [LS_LEGACY_PORT]: 36690 })).port).toBe(36690);
 	});
 
-	it('keeps desktops on the PicGo app until they choose, and mobile on Cloud', () => {
-		expect(uploadModeOf(undefined, true)).toBe('app');
+	it('uses PicGo Cloud until the user chooses; mobile offers the PicGo app as a remote server only', () => {
+		expect(uploadModeOf(undefined, true)).toBe('cloud');
+		expect(uploadModeOf(null, false)).toBe('cloud');
 		expect(uploadModeOf('core', true)).toBe('core');
-		expect(uploadModeOf('cloud', true)).toBe('cloud');
-		expect(uploadModeOf('junk', true)).toBe('app');
-		expect(uploadModeOf('app', false)).toBe('cloud');
+		expect(uploadModeOf('app', true)).toBe('app');
+		expect(uploadModeOf('junk', true)).toBe('cloud');
+		expect(uploadModeOf('app', false)).toBe('app');
 		expect(uploadModeOf('core', false)).toBe('cloud');
+		expect(uploadModes(true)).toEqual(['cloud', 'app', 'core']);
+		expect(uploadModes(false)).toEqual(['cloud', 'app']);
+	});
+
+	it('keeps desktops that earlier versions set up for the PicGo app there, everyone else on Cloud', () => {
+		expect(initialUploadMode(store({}), false)).toBe('cloud');
+		expect(initialUploadMode(store({ [LS_LEGACY_PORT]: 36677 }), false)).toBe('app');
+		expect(initialUploadMode(store({ [LS_LEGACY_PORT]: 'x' }), false)).toBe('cloud');
+		expect(initialUploadMode(store({}), true)).toBe('app');
 	});
 
 	it('reads PicGo-Core settings with defaults', () => {
@@ -113,7 +128,7 @@ describe('selectRoutes by upload mode', () => {
 	it('PicGo-Core uploads images; pages need the Cloud account', async () => {
 		expect(await selectRoutes('core', null, true, null)).toEqual({ upload: 'core', pages: 'cloud' });
 		expect(await selectRoutes('core', null, false, null)).toEqual({ upload: 'core', pages: null, reason: 'signin' });
-		expect(await selectRoutes('core', null, false)).toMatchObject({ upload: 'core' });
+		expect(await selectRoutes('core', null, false)).toEqual({ upload: 'core', pages: null });
 	});
 
 	it('an offline PicGo app refuses image uploads but lets a page go to Cloud', async () => {
@@ -138,5 +153,57 @@ describe('selectRoutes by upload mode', () => {
 			'POST http://127.0.0.1:36680/upload?uploader=github',
 		]);
 		expect(seen[2]!.headers).toEqual({ 'X-PicGo-Secret': 's' });
+	});
+});
+
+describe('remote server mode', () => {
+	it('accepts http and https addresses of other computers and keeps the query', () => {
+		expect(parseRemoteRoute('https://picgo.example.com/upload?uploader=github')).toEqual({
+			port: 443,
+			origin: 'https://picgo.example.com',
+			path: '/upload?uploader=github',
+			href: 'https://picgo.example.com/upload?uploader=github',
+			remote: true,
+		});
+		expect(parseRemoteRoute('192.168.1.20:36677')?.href).toBe('http://192.168.1.20:36677/upload');
+		expect(insecureRemote(parseRemoteRoute('http://192.168.1.20:36677/upload')!)).toBe(true);
+		expect(insecureRemote(parseRemoteRoute('https://picgo.example.com/upload')!)).toBe(false);
+	});
+
+	it.each(['http://127.0.0.1:36677/upload', 'localhost:36677', 'http://[::1]:1/upload', 'ftp://e.org/upload', 'https://u:p@e.org/upload', 'https://e.org/upload#x', '', 3])(
+		'refuses %s',
+		(value) => {
+			expect(parseRemoteRoute(value)).toBeNull();
+		},
+	);
+
+	it('sends only the upload, as multipart form data with the secret, and never probes or asks for pages', async () => {
+		const seen: HttpRequest[] = [];
+		const server = new LocalServer(parseRemoteRoute('https://picgo.example.com/api/upload?uploader=github')!, 'top', async (req) => {
+			seen.push(req);
+			return reply({ success: true, result: ['https://img.example.com/a.png'] });
+		});
+		expect(await selectRoutes('app', server, false)).toEqual({ upload: 'remote', pages: null });
+		expect(await selectRoutes('app', server, true, null)).toEqual({ upload: 'remote', pages: 'cloud' });
+		expect(await selectRoutes('app', server, false, null)).toEqual({ upload: 'remote', pages: null, reason: 'signin' });
+		expect(seen).toEqual([]);
+		expect(await server.upload(file)).toBe('https://img.example.com/a.png');
+		expect(seen.map((r) => `${r.method} ${r.url}`)).toEqual(['POST https://picgo.example.com/api/upload?uploader=github']);
+		expect(seen[0]!.headers).toEqual({ 'X-PicGo-Secret': 'top' });
+		expect(seen[0]!.contentType).toMatch(/^multipart\/form-data; boundary=/);
+		const form = await new Response(seen[0]!.body, { headers: { 'Content-Type': seen[0]!.contentType! } }).formData();
+		expect((form.get('files') as File).name).toBe('a.png');
+		await expect(server.alive()).resolves.toBe(false);
+		await expect(server.pageRequest('list')).rejects.toThrow();
+		expect(seen).toHaveLength(1);
+	});
+
+	it('refuses image uploads in the PicGo app mode without a server, but lets a page go to Cloud', async () => {
+		expect(await selectRoutes('app', null, true)).toEqual({ upload: null, pages: null, reason: 'noServer' });
+		expect(await selectRoutes('app', null, true, null)).toEqual({ upload: null, pages: 'cloud', reason: 'noServer' });
+	});
+
+	it('uses its own upload cache', () => {
+		expect(cachePrefixOf('app', parseRemoteRoute('https://e.org/upload')!, { command: 'picgo', config: '' })).toBe('remote:https://e.org/upload\n');
 	});
 });

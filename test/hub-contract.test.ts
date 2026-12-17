@@ -234,4 +234,16 @@ describe.skipIf(!hubDir)('Hub page compiler contract', () => {
 		expect(serialized).toContain('"tag":"h1"');
 		expect(serialized).toContain('PicGo 2.4.x *版本* [更新] <相关> #1');
 	});
+
+	it('keeps a note that starts with a level-two title as it is, and titles one that does not', () => {
+		const convert = (text: string) =>
+			convertNote({ text, fileBasename: '发布说明', properties: {}, resolver, nonce, pageDefaults: { obsidianLanguage: 'zh' } });
+		const titled = hub.compilePageMarkdown(convert('## 发布说明\n\n正文。\n').markdown);
+		const titledNodes = JSON.stringify(titled.nodes);
+		expect(titledNodes).not.toContain('"tag":"h1"');
+		const opened = (titled.nodes as { type?: string; tag?: string }[]).filter((node) => node.type === 'open' && node.tag === 'h2');
+		expect(opened).toHaveLength(1);
+		const untitled = hub.compilePageMarkdown(convert('正文。\n\n### 小节\n').markdown);
+		expect(JSON.stringify(untitled.nodes)).toContain('"tag":"h1"');
+	});
 });

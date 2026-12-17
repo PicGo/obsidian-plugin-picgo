@@ -4,13 +4,16 @@ import type { PageDetail } from './pages';
 import type { UploadMode, UploadRoute } from '../upload-mode';
 
 export type UploadFile = { fileName: string; contentType: string | null; bytes: ArrayBuffer };
-/** `local` is the PicGo app's server, `core` the PicGo-Core command line. Pages are only ever `local` or `cloud`. */
-export type Route = 'local' | 'cloud' | 'core' | null;
+/**
+ * `local` is the PicGo app's server on this computer, `remote` a PicGo server on another one, `core` the PicGo-Core
+ * command line. Pages are only ever `local` or `cloud`.
+ */
+export type Route = 'local' | 'remote' | 'cloud' | 'core' | null;
 export interface Routes {
 	upload: Route;
 	pages: Route;
 	page?: PageDetail;
-	reason?: 'secret' | 'login' | 'version' | 'account' | 'offline' | 'signin';
+	reason?: 'secret' | 'login' | 'version' | 'account' | 'offline' | 'signin' | 'noServer';
 }
 
 export function validHttps(value: unknown): value is string {
@@ -48,10 +51,12 @@ export class LocalServer {
 	) {
 		if (!Number.isInteger(route.port) || route.port < 1 || route.port > 65535) throw new Error('Invalid port');
 		this.port = route.port;
-		this.origin = `http://127.0.0.1:${route.port}`;
+		this.origin = route.origin;
 	}
 
 	private async request(path: string, input: Pick<HttpRequest, 'method' | 'body' | 'contentType'>) {
+		// A remote server only ever receives uploads: no heartbeat, no probe and no page request.
+		if (this.route.remote && path !== this.route.path) throw new Error('Not an upload request');
 		const headers: Record<string, string> = {};
 		if (this.secret && path !== '/heartbeat') headers['X-PicGo-Secret'] = this.secret;
 		const { status, json } = await this.send({ ...input, url: this.origin + path, headers });
@@ -141,6 +146,7 @@ export class LocalServer {
  *
  * - `cloud`: both go through this plugin's PicGo Cloud account.
  * - `core`: images go through PicGo-Core; pages through this plugin's account.
+ * - `app` with a remote server: images go to that server, pages through this plugin's account.
  * - `app`: images go through the PicGo app's upload route. Pages go through the app when it is signed in to PicGo
  *   Cloud, else through this plugin's account. When the app cannot be used at all, a page and its files can still
  *   go to PicGo Cloud with this plugin's account; a plain image upload is refused instead of changing image host.
@@ -153,8 +159,12 @@ export async function selectRoutes(
 ): Promise<Routes> {
 	const fallback = signedIn ? 'cloud' : null;
 	const signin = signedIn ? {} : { reason: 'signin' as const };
-	if (mode === 'core') return { upload: 'core', pages: fallback, ...signin };
-	if (mode === 'cloud' || !server) return { upload: fallback, pages: fallback, ...signin };
+	if (mode === 'core') return { upload: 'core', pages: fallback, ...(id === undefined ? {} : signin) };
+	if (mode === 'cloud') return { upload: fallback, pages: fallback, ...signin };
+	// The PicGo app mode without a usable server: a remote address that was never entered, or a mobile device.
+	if (!server) return { upload: null, pages: id === undefined ? null : fallback, reason: 'noServer' };
+	// Never probe a remote server: it gets nothing but the files to upload. Pages go through this plugin's account.
+	if (server.route.remote) return { upload: 'remote', pages: fallback, ...(id === undefined ? {} : signin) };
 	const remote = (reason: 'offline' | 'secret'): Routes =>
 		id === undefined ? { upload: null, pages: null, reason } : { upload: fallback, pages: fallback, reason };
 	if (!(await server.alive())) return remote('offline');

@@ -25,23 +25,29 @@ function proseLines(markdown: string): string[] {
 	return lines;
 }
 
-function atxH1(line: string): string | null {
-	const match = /^ {0,3}#(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$/.exec(line);
+/** Text of an ATX heading of level one or two (`# x`, `## x`), else null. */
+function atxTitle(line: string): string | null {
+	const match = /^ {0,3}#{1,2}(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$/.exec(line);
 	return match ? (match[1] ?? '').trim() : null;
 }
 
-/** Text of every level-one heading outside code, in order. `first` says whether the body starts with one. */
-export function levelOneHeadings(markdown: string): { first: boolean; texts: string[] } {
+/**
+ * Text of every level-one and level-two heading outside code, in order (many notes use `##` for their title).
+ * `first` says whether the body starts with one.
+ */
+export function titleHeadings(markdown: string): { first: boolean; texts: string[] } {
 	const lines = proseLines(markdown);
 	const texts: string[] = [];
 	let first: boolean | null = null;
-	for (const [index, line] of lines.entries()) {
-		let text = atxH1(line);
-		// Setext: a paragraph line underlined with `=`.
-		if (text === null && line.trim() && !/^ {0,3}[#>\-*+|]/.test(line) && /^ {0,3}=+[ \t]*$/.test(lines[index + 1] ?? '')) {
+	for (let index = 0; index < lines.length; index++) {
+		const line = lines[index] ?? '';
+		let text = atxTitle(line);
+		// Setext: a paragraph line underlined with `=` (level one) or `-` (level two).
+		if (text === null && line.trim() && !/^ {0,3}[#>\-*+|]/.test(line) && /^ {0,3}(?:=+|-+)[ \t]*$/.test(lines[index + 1] ?? '')) {
 			text = line.trim();
+			index++;
 		}
-		if (first === null && line.trim() && !/^ {0,3}=+[ \t]*$/.test(line)) first = text !== null;
+		if (first === null && line.trim()) first = text !== null;
 		if (text !== null) texts.push(text);
 	}
 	return { first: first ?? false, texts };
@@ -55,12 +61,12 @@ export function headingText(title: string): string {
 }
 
 /**
- * `# title` for the top of the page, unless the note already starts with a level-one heading or has one that
- * says the same as the title.
+ * `# title` for the top of the page, unless the note already starts with a level-one or level-two heading, or has
+ * one of those that says the same as the title. Headings in code blocks do not count.
  */
 export function titleHeading(body: string, title: string): string {
 	if (!title.trim()) return '';
-	const { first, texts } = levelOneHeadings(body);
+	const { first, texts } = titleHeadings(body);
 	if (first || texts.some((text) => normalize(text) === normalize(title))) return '';
 	return `# ${headingText(title)}\n\n`;
 }

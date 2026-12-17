@@ -1,4 +1,5 @@
-import { imageRefs, replaceImages, type ImageFormat } from './references';
+import { applyToText } from './edits';
+import { imageEdits, imageRefs, type ImageFormat } from './references';
 
 export async function processImages(
 	source: string,
@@ -22,5 +23,6 @@ export async function processImages(
 			failed++;
 		}
 	}
-	return { text: replaceImages(source, source, refs, urls, format), urls, failed, skipped };
+	const edits = imageEdits(refs, urls, format);
+	return { text: applyToText(source, edits), edits, urls, failed, skipped };
 }

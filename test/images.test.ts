@@ -1,4 +1,5 @@
-import { expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { applyToText, mapOffset } from '../src/images/edits';
 import { imageRefs, imageLink, replaceImages } from '../src/images/references';
 import { imageSource, publicAddress, imageExtension } from '../src/images/network';
 import { processImages } from '../src/images/batch';
@@ -78,4 +79,25 @@ it('literal percent signs in code cannot expose a private image', () => {
 });
 it('does not mistake a masked fence inside a comment for real code', () => {
 	expect(imageRefs('%%\n```\n%%\n\n![[public.png]]').map((r) => r.target)).toEqual(['public.png']);
+});
+
+describe('edits keep the cursor where the user is', () => {
+	const edits = [
+		{ start: 10, end: 20, text: 'abc' },
+		{ start: 30, end: 30, text: 'xy' },
+	];
+	it.each([
+		[0, 0],
+		[10, 10],
+		[15, 13],
+		[20, 13],
+		[25, 18],
+		[30, 23],
+		[31, 26],
+	])('%i → %i', (offset, mapped) => {
+		expect(mapOffset(offset, edits)).toBe(mapped);
+	});
+	it('applies edits to text', () => {
+		expect(applyToText('0123456789', [{ start: 2, end: 4, text: 'X' }, { start: 8, end: 8, text: '!' }])).toBe('01X4567!89');
+	});
 });

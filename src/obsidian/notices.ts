@@ -24,6 +24,24 @@ export function showNotice(message: string, links: UserLink[] = [], duration = D
 	);
 }
 
+/** A notice with buttons that run an action, e.g. starting a sign-in. */
+export function showActionNotice(message: string, actions: { label: string; run: () => void }[], duration = DEFAULT_DURATION_MS): Notice {
+	return new Notice(
+		createFragment((fragment) => {
+			fragment.createSpan({ text: message });
+			for (const action of actions) {
+				fragment.createEl('br');
+				const link = fragment.createEl('a', { text: action.label, href: '#' });
+				link.addEventListener('click', (event) => {
+					event.preventDefault();
+					action.run();
+				});
+			}
+		}),
+		duration,
+	);
+}
+
 /**
  * Shows a failure in words the user can act on; never the raw error, a stack or a token.
  * An unexpected error is logged as `context` (a fixed label) plus its class name, nothing else.
