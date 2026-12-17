@@ -103,7 +103,8 @@ export class ModalPublishUi implements PublishUi {
 	confirmPublish(summary: PublishSummary): Promise<boolean> {
 		this.progressNotice.hide();
 		const { uploads } = summary;
-		const degradations = describeDegradations(summary.degradations);
+		// Empty when nothing but private comments changed: then the whole section is left out.
+		const degradations = describeDegradations(summary.degradations, summary.unpublishedNotes);
 		return ask(this.app, {
 			title: t('confirm.title', { title: summary.title }),
 			render: (el) => {

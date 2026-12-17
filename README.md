@@ -33,7 +33,7 @@ Choose **Upload images with** in the plugin settings. Each device keeps its own 
 
 A desktop where an earlier version had a saved server port or secret starts with **PicGo app**, and that port becomes the upload route; every other device starts with **PicGo Cloud account**.
 
-When something needs the PicGo Cloud account and you are not signed in (publishing or withdrawing a page in any method, or uploading with the Cloud method), a dialog explains why and offers **Sign in** or **Sign in with a code**. After the browser sign-in returns to Obsidian, the publish continues by itself and still shows its confirmation. Automatic uploads show a notice with a **Sign in** button instead, and keep the image in the vault. Once a transfer starts it is never silently replayed elsewhere. Clear the upload cache after changing the image host.
+When something needs the PicGo Cloud account and you are not signed in (publishing or withdrawing a page in any method, or uploading with the Cloud method), a dialog explains why and offers **Sign in** or **Sign in with a code**. After the browser sign-in returns to Obsidian, the publish continues by itself and still shows its confirmation. Automatic uploads show a notice with a **Sign in** button instead, and keep the image in the vault. Once a transfer starts it is never silently replayed elsewhere. Clear the publish upload cache after changing the image host.
 
 ## Commands
 
@@ -61,14 +61,14 @@ Before you confirm, the plugin converts the note locally and checks which refere
 
 Only after you confirm does the plugin create or reuse the page, upload files that are not already cached, save the draft and publish the page. Files already uploaded to your PicGo Cloud album stay there and remain accessible to anyone with their links if publishing fails or you cancel at a later prompt. Withdrawing the page does not remove the files either. You can delete them from your album in the PicGo Cloud portal. If an online page still references a file, withdraw the page or remove the reference before deleting the file.
 
-After deleting uploaded files from the album, use **Clear upload cache** in the PicGo plugin settings before publishing again.
+After deleting uploaded files from the album, use **Clear cache** under **Publish upload cache** in the PicGo plugin settings before publishing again.
 
 ## Limitations
 
 - **The pages service can be unavailable.** Pages are open to every PicGo Cloud account; if the service is down, publishing shows "The pages service is temporarily unavailable. Try again later."
 - **File size.** A single file can be at most 100 MiB in the plugin (the whole file is read into memory, which matters on mobile). Your plan may set a lower single-file limit, and total storage is limited by plan.
 - **Title and language.** Obsidian shows the file name above a note, but a page shows only its Markdown. When the note does not start with a level-one heading (and has none with the same text as the title), the page starts with `# <title>`, using the `title` property or the file name. When the note has no `lang` property, the page gets one inferred from its text (Chinese, Japanese, Korean) or else from the Obsidian language. Neither is written to your note.
-- **Unsupported syntax is converted, not dropped silently.** Highlights, math, diagrams, Dataview queries, image sizes, embedded notes, PDFs and other unsupported embeds, links to unpublished notes, and foldable or nested callouts degrade to plain text, code or simpler Markdown. The confirmation dialog shows how many of each were affected before anything is published.
+- **Unsupported syntax is converted, not dropped silently.** Highlights, math, diagrams, Dataview queries, image sizes, embedded notes, PDFs and other unsupported embeds, links to unpublished notes or to headings, and foldable or nested callouts degrade to plain text, code or simpler Markdown. Before anything is published, the confirmation dialog lists what will look different, and names the linked notes that are not published (up to five, then how many more). Removed comments are not listed: they are private by design. Without other differences the section is not shown.
 
 ## Disclosures
 

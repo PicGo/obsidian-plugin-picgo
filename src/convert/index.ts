@@ -153,7 +153,11 @@ export function convertNote(input: ConvertInput): ConvertResult {
 	const assets = new AssetRegistry(input.nonce);
 	const text = input.text.replace(/\r\n?/g, '\n');
 	const segments = splitSegments(stripFrontmatter(text), () => count('commentRemoved'));
-	const base = { count, resolver: input.resolver, assets, references: collectReferences(segments, count) };
+	const unpublishedNotes: string[] = [];
+	const unpublishedNote = (name: string) => {
+		if (name && !unpublishedNotes.includes(name)) unpublishedNotes.push(name);
+	};
+	const base = { count, unpublishedNote, resolver: input.resolver, assets, references: collectReferences(segments, count) };
 	const lines: string[] = [];
 	for (const segment of segments) {
 		if (segment.type === 'fence') {
@@ -176,5 +180,6 @@ export function convertNote(input: ConvertInput): ConvertResult {
 		title,
 		assets: assets.list(),
 		degradations,
+		unpublishedNotes,
 	};
 }

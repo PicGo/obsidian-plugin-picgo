@@ -1,7 +1,7 @@
 export type DegradationKind =
 	| 'commentRemoved' | 'highlight' | 'math' | 'diagram' | 'dataview'
 	| 'imageSize' | 'mediaSplit' | 'unsupportedEmbed' | 'missingEmbed' | 'noteEmbed'
-	| 'unpublishedLink' | 'otherProtocolLink' | 'calloutFoldable' | 'calloutNested';
+	| 'unpublishedLink' | 'headingLink' | 'otherProtocolLink' | 'calloutFoldable' | 'calloutNested';
 
 export type AssetKind = 'image' | 'video' | 'audio';
 
@@ -51,4 +51,6 @@ export interface ConvertResult {
 	title: string;
 	assets: AssetRef[];
 	degradations: Partial<Record<DegradationKind, number>>;
+	/** Linked notes that are not published and became plain text: unique, in order of appearance. */
+	unpublishedNotes: string[];
 }

@@ -113,6 +113,7 @@ describe('publishNote', () => {
 			title: 'n',
 			uploads: [{ vaultPath: 'a.png', fileName: 'a.png', size: 3 }],
 			degradations: { commentRemoved: 1 },
+			unpublishedNotes: [],
 		});
 	});
 

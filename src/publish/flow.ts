@@ -28,6 +28,7 @@ export interface PublishSummary {
 	url: string | null;
 	uploads: { vaultPath: string; fileName: string; size: number }[];
 	degradations: ConvertResult['degradations'];
+	unpublishedNotes: string[];
 }
 
 export interface PublishUi {
@@ -285,6 +286,7 @@ export async function publishNote(deps: PublishDeps): Promise<PublishOutcome> {
 		...(deps.routeLabel ? { routeLabel: deps.routeLabel } : {}),
 		uploads: uploads.map(({ asset, size }) => ({ vaultPath: asset.vaultPath, fileName: asset.fileName, size })),
 		degradations: converted.degradations,
+		unpublishedNotes: converted.unpublishedNotes,
 	};
 	if (!(await ui.confirmPublish(summary))) return CANCELLED;
 	deps.guard?.();

@@ -94,8 +94,27 @@ describe('describeDegradations', () => {
 	it('lists only kinds that occurred, in English or Chinese', () => {
 		expect(describeDegradations({ math: 2, highlight: 0 })).toEqual(['Math formulas appear as code: 2']);
 		setLocale('zh');
-		expect(describeDegradations({ unpublishedLink: 1 })).toEqual(['1 个链接指向尚未发布的笔记，会显示为普通文字。先发布那些笔记即可保留链接']);
+		expect(describeDegradations({ unpublishedLink: 1 }, ['PicGo'])).toEqual(['页面内链接的其他笔记不会一并发布，将显示为纯文本：[[PicGo]]']);
 		expect(describeDegradations({})).toEqual([]);
+	});
+
+	it('never mentions removed comments, so a note with only comments shows no section', () => {
+		expect(describeDegradations({ commentRemoved: 3 })).toEqual([]);
+		expect(describeDegradations({ commentRemoved: 1, math: 1 })).toEqual(['Math formulas appear as code: 1']);
+	});
+
+	it('names the linked notes, at most five, then how many more', () => {
+		expect(describeDegradations({ unpublishedLink: 2 }, ['PicGo', 'Notes/Plan'])).toEqual([
+			'Linked notes are not published with this page and will appear as plain text: [[PicGo]], [[Notes/Plan]]',
+		]);
+		const names = ['A', 'B', 'C', 'D', 'E', 'F', 'G'];
+		expect(describeDegradations({ unpublishedLink: 7 }, names)).toEqual([
+			'Linked notes are not published with this page and will appear as plain text: [[A]], [[B]], [[C]], [[D]], [[E]] and 2 more',
+		]);
+		setLocale('zh');
+		expect(describeDegradations({ unpublishedLink: 7 }, names)).toEqual([
+			'页面内链接的其他笔记不会一并发布，将显示为纯文本：[[A]]、[[B]]、[[C]]、[[D]]、[[E]]…（共 7 篇）',
+		]);
 	});
 });
 

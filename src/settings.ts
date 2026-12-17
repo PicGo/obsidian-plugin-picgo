@@ -69,7 +69,7 @@ export class PicGoSettingTab extends PluginSettingTab {
 			.setDesc(t('settings.clearUploadCacheDesc'))
 			.addButton((button) =>
 				button
-					.setButtonText(t('settings.clearUploadCache'))
+					.setButtonText(t('settings.clearUploadCacheButton'))
 					.onClick(() => void this.session.attempt('clear upload cache failed', () => this.session.clearUploadCache())),
 			);
 	}
