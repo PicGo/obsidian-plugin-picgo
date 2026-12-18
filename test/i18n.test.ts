@@ -67,4 +67,11 @@ describe('i18n', () => {
 		expect(t('core.checkFailed', { reason: 'x' })).toBe('PicGo-Core check failed: x');
 		expect(t('route.coreFailed', { reason: 'x' })).toBe('PicGo-Core upload failed: x');
 	});
+
+	it('names the publish cache after PicGo Pages', () => {
+		setLocale('zh');
+		expect(t('settings.clearUploadCache')).toBe('PicGo Pages 发布缓存');
+		setLocale('en');
+		expect(t('settings.clearUploadCache')).toBe('PicGo Pages publish cache');
+	});
 });

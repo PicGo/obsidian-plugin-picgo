@@ -16,7 +16,7 @@ export const en = {
 	'route.forget': 'I checked. Allow a new page next time',
 	'route.bind': 'Restore page link',
 	'settings.environmentChanged': 'Environment changed. Sign in again.',
-	'settings.clearUploadCache': 'Publish upload cache',
+	'settings.clearUploadCache': 'PicGo Pages publish cache',
 	'settings.clearUploadCacheDesc': 'Caches uploaded links for local attachments so re-publishing a note skips re-uploading them. Clear it to upload them again on the next publish.',
 	'settings.uploadCacheCleared': 'Upload cache cleared.',
 	'settings.account': 'Account',

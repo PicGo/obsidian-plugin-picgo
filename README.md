@@ -33,7 +33,7 @@ Choose **Upload images with** in the plugin settings. Each device keeps its own 
 
 A desktop where an earlier version had a saved server port or secret starts with **PicGo app**, and that port becomes the upload route; every other device starts with **PicGo Cloud account**.
 
-When something needs the PicGo Cloud account and you are not signed in (publishing or withdrawing a page in any method, or uploading with the Cloud method), a dialog explains why and offers **Sign in** or **Sign in with a code**. After the browser sign-in returns to Obsidian, the publish continues by itself and still shows its confirmation. Automatic uploads show a notice with a **Sign in** button instead, and keep the image in the vault. Once a transfer starts it is never silently replayed elsewhere. Clear the publish upload cache after changing the image host.
+When something needs the PicGo Cloud account and you are not signed in (publishing or withdrawing a page in any method, or uploading with the Cloud method), a dialog explains why and offers **Sign in** or **Sign in with a code**. After the browser sign-in returns to Obsidian, the publish continues by itself and still shows its confirmation. Automatic uploads show a notice with a **Sign in** button instead, and keep the image in the vault. Once a transfer starts it is never silently replayed elsewhere. Clear the PicGo Pages publish cache after changing the image host.
 
 ## Commands
 
@@ -61,7 +61,7 @@ Before you confirm, the plugin converts the note locally and checks which refere
 
 Only after you confirm does the plugin create or reuse the page, upload files that are not already cached, save the draft and publish the page. Files already uploaded to your PicGo Cloud album stay there and remain accessible to anyone with their links if publishing fails or you cancel at a later prompt. Withdrawing the page does not remove the files either. You can delete them from your album in the PicGo Cloud portal. If an online page still references a file, withdraw the page or remove the reference before deleting the file.
 
-After deleting uploaded files from the album, use **Clear cache** under **Publish upload cache** in the PicGo plugin settings before publishing again.
+After deleting uploaded files from the album, use **Clear cache** under **PicGo Pages publish cache** in the PicGo plugin settings before publishing again.
 
 ## Limitations
 

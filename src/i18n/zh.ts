@@ -18,7 +18,7 @@ export const zh = {
 	'route.forget': '已核对，下次允许新建',
 	'route.bind': '恢复页面关联',
 	'settings.environmentChanged': '环境已切换，请重新登录。',
-	'settings.clearUploadCache': '发布上传缓存',
+	'settings.clearUploadCache': 'PicGo Pages 发布缓存',
 	'settings.clearUploadCacheDesc': '发布带本地附件的笔记时，会缓存已上传的链接以避免重复上传。清空后，下次发布页面时会重新上传这些附件。',
 	'settings.uploadCacheCleared': '已清空上传缓存。',
 	'settings.account': '账号',
