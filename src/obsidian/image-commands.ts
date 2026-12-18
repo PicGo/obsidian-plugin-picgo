@@ -1,16 +1,19 @@
 import { TFile, type App, type Editor, type Plugin } from 'obsidian';
 import { MAX_UPLOAD_BYTES } from '../constants';
 import { t } from '../i18n';
-import { imageRefs, imageLink } from '../images/references';
+import { imageRefs } from '../images/references';
 import { processImages } from '../images/batch';
 import { imageOptions, OPTIONS_KEY } from '../images/options';
 import { sha256Hex } from '../publish/hash';
 import { ask } from './confirm-modal';
 import { copyToClipboard } from './publish-command';
 import { createLinkResolver } from './vault-adapter';
-import { showNotice } from './notices';
-import { providers, unavailable } from './providers';
+import { applyEdits } from './editor-edits';
+import { ProgressNotice, showNotice } from './notices';
+import { providers } from './providers';
+import { explainNoUpload } from './sign-in';
 import type { Session } from './session';
+import { insertPlaceholders, uploadPlaceholders } from './uploading';
 import {
 	fetchImage,
 	isImage,
@@ -36,8 +39,8 @@ export function confirmImages(app: App, title: string, labels: string[], upload:
 			for (const text of labels) list.createEl('li', { text });
 		},
 		choices: [
-			{ label: t('images.continue'), value: true, cta: true },
 			{ label: t('confirm.cancel'), value: false },
+			{ label: t('images.continue'), value: true, cta: true },
 		],
 		dismissed: false,
 	});
@@ -116,7 +119,8 @@ export async function runImages(
 	}
 	const services = action === 'download' ? null : await providers(session);
 	if (services && !services.routes.upload) {
-		showNotice(unavailable(services.routes));
+		const again = () => session.exclusive(() => runImages(session, file, action, config));
+		await explainNoUpload(session, services.routes, config.automatic ? undefined : again);
 		return;
 	}
 	if (!labels.length) {
@@ -134,35 +138,45 @@ export async function runImages(
 	if (!unchanged() || config.allowed?.() === false) return;
 	const cleanup = new Map<TFile, string>();
 	const originals = new Map<TFile, string>();
-	const result = await processImages(
-		source,
-		options,
-		(target) => files.has(target) || remote.has(target),
-		async (target) => {
-			if (config.allowed?.() === false || !unchanged()) throw new Error('Operation cancelled');
-			const existing = files.get(target);
-			if (existing && services) {
-				const { url, digest } = await uploadVaultImage(session, services, existing);
-				originals.set(existing, digest);
+	const progress = new ProgressNotice();
+	const total = new Set(refs.map((r) => r.target).filter((target) => files.has(target) || remote.has(target))).size;
+	let current = 0;
+	let result: Awaited<ReturnType<typeof processImages>>;
+	try {
+		result = await processImages(
+			source,
+			options,
+			(target) => files.has(target) || remote.has(target),
+			async (target) => {
+				if (config.allowed?.() === false || !unchanged()) throw new Error('Operation cancelled');
+				if (!config.automatic) progress.update(action === 'download' ? 'images.downloadProgress' : 'images.progress', { current: ++current, total });
+				const existing = files.get(target);
+				if (existing && services) {
+					const { url, digest } = await uploadVaultImage(session, services, existing);
+					originals.set(existing, digest);
+					return url;
+				}
+				const image = await fetchImage(remote.get(target)!);
+				if (!services) return localLink((await saveAttachment(app, file, image)).path);
+				if (config.allowed?.() === false) throw new Error('Operation cancelled');
+				const temp = await temporaryImage(app, options.temporary, image);
+				const url = await services.upload(image);
+				rememberImage(session, url);
+				cleanup.set(temp, await sha256Hex(image.bytes));
 				return url;
-			}
-			const image = await fetchImage(remote.get(target)!);
-			if (!services) return localLink((await saveAttachment(app, file, image)).path);
-			if (config.allowed?.() === false) throw new Error('Operation cancelled');
-			const temp = await temporaryImage(app, options.temporary, image);
-			const url = await services.upload(image);
-			rememberImage(session, url);
-			cleanup.set(temp, await sha256Hex(image.bytes));
-			return url;
-		},
-	);
+			},
+		);
+	} finally {
+		progress.hide();
+	}
 	if (result.text !== source) {
 		if (!unchanged() || config.allowed?.() === false) {
 			showNotice(t('images.changed'));
 			return;
 		}
 		config.written?.(result.text);
-		if (editor) editor.replaceRange(result.text, { line: 0, ch: 0 }, editor.offsetToPos(source.length));
+		// Only the changed image links are replaced, so the cursor and scroll position stay put.
+		if (editor) applyEdits(editor, result.edits);
 		else
 			await app.vault.process(file, (current) => {
 				if (current !== source) throw new Error('Note changed');
@@ -183,7 +197,8 @@ export async function runImages(
 
 async function copyUploaded(session: Session, file: TFile, services: Awaited<ReturnType<typeof providers>>) {
 	if (!services.routes.upload) {
-		showNotice(unavailable(services.routes));
+		const again = () => session.exclusive(async () => copyUploaded(session, file, await providers(session)));
+		await explainNoUpload(session, services.routes, again);
 		return;
 	}
 	if (!(await confirmImages(session.app, t('images.single'), [file.path], true))) return;
@@ -194,44 +209,32 @@ async function copyUploaded(session: Session, file: TFile, services: Awaited<Ret
 export async function insertFiles(session: Session, file: TFile, editor: Editor, files: File[]) {
 	const { app } = session;
 	const source = editor.getValue();
-	const start = editor.getCursor('from'),
-		end = editor.getCursor('to');
-	const options = optionsOf(app);
 	const services = await providers(session);
 	if (!services.routes.upload) {
-		showNotice(unavailable(services.routes));
+		await explainNoUpload(session, services.routes, () => session.exclusive(() => insertFiles(session, file, editor, files)));
 		return;
 	}
+	const valid = files.filter((item) => {
+		if (item.size <= MAX_UPLOAD_BYTES && isImage(item.name)) return true;
+		showNotice(t('error.fileTooLargeLocal', { name: item.name }));
+		return false;
+	});
 	if (
+		!valid.length ||
 		!(await confirmImages(
 			app,
 			`${t('images.picker')} · ${t(`route.${services.routes.upload}`)}`,
-			files.map((f) => f.name),
+			valid.map((f) => f.name),
 			true,
 		))
 	)
 		return;
-	const links: string[] = [];
-	for (const item of files) {
-		if (item.size > MAX_UPLOAD_BYTES || !isImage(item.name)) {
-			showNotice(t('error.fileTooLargeLocal', { name: item.name }));
-			continue;
-		}
-		const image = { fileName: item.name, bytes: await item.arrayBuffer(), contentType: item.type || null };
-		let url: string;
-		try {
-			url = await services.upload(image);
-			rememberImage(session, url);
-		} catch {
-			url = localLink((await saveAttachment(app, file, image)).path);
-			showNotice(services.routes.upload ? t('images.kept') : unavailable(services.routes));
-		}
-		links.push(imageLink({ alt: item.name }, url, options));
+	if (app.workspace.activeEditor?.file !== file || editor.getValue() !== source) {
+		showNotice(t('images.changed'));
+		return;
 	}
-	if (!links.length) return;
-	if (app.workspace.activeEditor?.file === file && editor.getValue() === source)
-		editor.replaceRange(links.join('\n'), start, end);
-	else showNotice(`${t('images.changed')}\n${links.join('\n')}`);
+	const placeholders = insertPlaceholders(editor, valid);
+	await uploadPlaceholders(session, file, valid, placeholders, () => true, services);
 }
 
 export function registerImages(plugin: Plugin, session: Session) {

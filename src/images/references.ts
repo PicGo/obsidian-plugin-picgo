@@ -1,5 +1,6 @@
 import { fromMarkdown } from 'mdast-util-from-markdown';
 import type { Nodes, Definition } from 'mdast';
+import { applyToText, type TextEdit } from './edits';
 
 export interface ImageRef {
 	start: number;
@@ -108,6 +109,16 @@ export function imageLink(ref: Pick<ImageRef, 'alt' | 'title'>, url: string, for
 	return `![${alt}](${href}${title})`;
 }
 
+/** One edit per reference whose target got a URL. */
+export function imageEdits(refs: ImageRef[], urls: Map<string, string>, format: ImageFormat): TextEdit[] {
+	const edits: TextEdit[] = [];
+	for (const ref of refs) {
+		const url = urls.get(ref.target);
+		if (url) edits.push({ start: ref.start, end: ref.end, text: imageLink(ref, url, format) });
+	}
+	return edits;
+}
+
 export function replaceImages(
 	source: string,
 	current: string,
@@ -116,13 +127,5 @@ export function replaceImages(
 	format: ImageFormat,
 ) {
 	if (current !== source) return current;
-	let result = '',
-		offset = 0;
-	for (const ref of refs) {
-		const url = urls.get(ref.target);
-		if (!url) continue;
-		result += source.slice(offset, ref.start) + imageLink(ref, url, format);
-		offset = ref.end;
-	}
-	return result + source.slice(offset);
+	return applyToText(source, imageEdits(refs, urls, format));
 }

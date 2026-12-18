@@ -9,7 +9,7 @@ import { isResumableManualLogin, parsePendingLogin } from '../auth/pending';
 import { signOutOnce } from '../auth/sign-out';
 import { ListenerSet } from '../auth/listeners';
 import { TokenStore } from '../auth/token-store';
-import { LS_DEVICE_NAME, LS_PENDING_LOGIN } from '../constants';
+import { LOGIN_TTL_MS, LS_DEVICE_NAME, LS_PENDING_LOGIN } from '../constants';
 import { defaultDeviceName, normalizeDeviceName } from '../device';
 import { getEnvironment, type Environment, type EnvironmentId } from '../env';
 import { t, type MessageKey } from '../i18n';
@@ -47,6 +47,8 @@ export class Session {
 	private readonly publishGuard = new BusyGuard();
 	/** Bumped by sign-out, environment switch and every finished login; see `SessionGeneration`. */
 	private readonly generation = new SessionGeneration();
+	/** What the user was doing when a sign-in was asked for; it continues once that sign-in succeeds. */
+	private afterSignIn: { run: () => Promise<void>; until: number } | null = null;
 
 	constructor(
 		private readonly plugin: Plugin,
@@ -172,6 +174,15 @@ export class Session {
 		if (mode === 'manual') this.openManualCodeModal();
 	}
 
+	/**
+	 * Starts a sign-in and runs `next` when it succeeds, so a publish that needed the account carries on by itself
+	 * (it still asks for confirmation). Forgotten after the sign-in lifetime, a sign-out or an environment switch.
+	 */
+	async signInThen(mode: LoginMode, next: () => Promise<void>): Promise<void> {
+		this.afterSignIn = { run: next, until: Date.now() + LOGIN_TTL_MS };
+		await this.startLogin(mode);
+	}
+
 	private openManualCodeModal(): void {
 		new ManualCodeModal(this.plugin.app, (code) => {
 			void this.completeLogin(() => this.login.submitManualCode(code));
@@ -186,7 +197,12 @@ export class Session {
 		try {
 			const result = await run();
 			showNotice(t(LOGIN_RESULT_MESSAGES[result]));
-			if (result === 'ok') this.notifyAuthChange();
+			if (result === 'ok') {
+				this.notifyAuthChange();
+				const next = this.afterSignIn;
+				this.afterSignIn = null;
+				if (next && Date.now() < next.until) void this.attempt('continue after sign-in', next.run);
+			}
 		} catch (error) {
 			if (error instanceof TokenSaveError) showNotice(t('login.saveFailed'));
 			else this.reportError(error, 'sign-in failed');
@@ -207,6 +223,7 @@ export class Session {
 	/** Revokes the token on the server (a failure does not stop the sign-out), then forgets it on this device. */
 	async signOut(): Promise<void> {
 		if (this.rejectWhileBusy()) return;
+		this.afterSignIn = null;
 		this.signingOut = true;
 		let outcome;
 		try {
@@ -230,6 +247,7 @@ export class Session {
 	/** Pages and uploaded files of one server mean nothing on the other, so they are dropped with the token. */
 	async setEnvironment(id: EnvironmentId): Promise<void> {
 		if (getEnvironment(id).id === this.data.environment) return;
+		this.afterSignIn = null;
 		if (this.rejectWhileBusy()) {
 			this.notifyAuthChange();
 			return;

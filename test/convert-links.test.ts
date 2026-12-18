@@ -59,7 +59,9 @@ describe('convertNote links', () => {
 	it('turns a link to the same note into its heading text', () => {
 		const r = run('go [[#Heading]] and [[#Heading|alias]] and [[#^abc123]]\n');
 		expect(r.markdown).toContain('go Heading and alias and abc123\n');
-		expect(count(r, 'unpublishedLink')).toBe(3);
+		expect(count(r, 'headingLink')).toBe(3);
+		expect(r.unpublishedNotes).toEqual([]);
+		expect(count(r, 'unpublishedLink')).toBe(0);
 	});
 
 	it('counts other-protocol and unpublished links as in the brief', () => {
@@ -183,5 +185,12 @@ describe('convertLinks', () => {
 		});
 		expect(out).toBe(`x [Pub](${URL_PUB}) Draft`);
 		expect(kinds).toEqual(['unpublishedLink']);
+	});
+
+	it('lists each unpublished linked note once, in order, without .md', () => {
+		const r = run('[[PicGo]] [[Draft|alias]] [x](Notes/Plan.md) [[PicGo#Part]] [[Draft.md]] [[#Local]]\n');
+		expect(r.unpublishedNotes).toEqual(['PicGo', 'Draft', 'Notes/Plan']);
+		expect(count(r, 'unpublishedLink')).toBe(5);
+		expect(count(r, 'headingLink')).toBe(1);
 	});
 });

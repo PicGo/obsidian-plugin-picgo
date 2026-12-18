@@ -1,7 +1,7 @@
 export type DegradationKind =
 	| 'commentRemoved' | 'highlight' | 'math' | 'diagram' | 'dataview'
 	| 'imageSize' | 'mediaSplit' | 'unsupportedEmbed' | 'missingEmbed' | 'noteEmbed'
-	| 'unpublishedLink' | 'otherProtocolLink' | 'calloutFoldable' | 'calloutNested';
+	| 'unpublishedLink' | 'headingLink' | 'otherProtocolLink' | 'calloutFoldable' | 'calloutNested';
 
 export type AssetKind = 'image' | 'video' | 'audio';
 
@@ -38,6 +38,12 @@ export interface ConvertInput {
 	resolver: LinkResolver;
 	/** A fresh 16-digit lowercase hexadecimal token for this conversion. */
 	nonce: string;
+	/**
+	 * When given, the page gets what the note leaves implicit: a `lang` when the note has none (inferred from the
+	 * text, then from `obsidianLanguage`) and a level-one heading with the title when the note does not start with
+	 * one. Without it the note is converted as it is.
+	 */
+	pageDefaults?: { obsidianLanguage?: string };
 }
 
 export interface ConvertResult {
@@ -45,4 +51,6 @@ export interface ConvertResult {
 	title: string;
 	assets: AssetRef[];
 	degradations: Partial<Record<DegradationKind, number>>;
+	/** Linked notes that are not published and became plain text: unique, in order of appearance. */
+	unpublishedNotes: string[];
 }

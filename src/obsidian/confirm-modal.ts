@@ -15,6 +15,10 @@ interface Question<T> {
 	title: string;
 	/** Fills the body of the dialog. */
 	render(el: HTMLElement): void;
+	/**
+	 * Buttons from left to right. Obsidian sets no order, so like most desktop dialogs the main action (`cta`)
+	 * comes last, on the right, and Cancel first.
+	 */
 	choices: Choice<T>[];
 	/** The answer when the dialog is closed without pressing a button. */
 	dismissed: T;
@@ -78,8 +82,8 @@ export function confirmWithdraw(app: App): Promise<boolean> {
 		title: t('withdraw.title'),
 		render: (el) => paragraph(el, t('withdraw.message')),
 		choices: [
-			{ label: t('withdraw.confirm'), value: true },
 			{ label: t('confirm.cancel'), value: false },
+			{ label: t('withdraw.confirm'), value: true },
 		],
 		dismissed: false,
 	});
@@ -99,7 +103,8 @@ export class ModalPublishUi implements PublishUi {
 	confirmPublish(summary: PublishSummary): Promise<boolean> {
 		this.progressNotice.hide();
 		const { uploads } = summary;
-		const degradations = describeDegradations(summary.degradations);
+		// Empty when nothing but private comments changed: then the whole section is left out.
+		const degradations = describeDegradations(summary.degradations, summary.unpublishedNotes);
 		return ask(this.app, {
 			title: t('confirm.title', { title: summary.title }),
 			render: (el) => {
@@ -116,8 +121,8 @@ export class ModalPublishUi implements PublishUi {
 				}
 			},
 			choices: [
-				{ label: uploads.length > 0 ? t('confirm.uploadAndPublish', { n: uploads.length }) : t('confirm.publish'), value: true, cta: true },
 				{ label: t('confirm.cancel'), value: false },
+				{ label: uploads.length > 0 ? t('confirm.uploadAndPublish', { n: uploads.length }) : t('confirm.publish'), value: true, cta: true },
 			],
 			dismissed: false,
 		});
@@ -129,8 +134,8 @@ export class ModalPublishUi implements PublishUi {
 			title: t('confirm.overwriteTitle'),
 			render: (el) => paragraph(el, t('confirm.overwrite')),
 			choices: [
-				{ label: t('confirm.overwriteButton'), value: true },
 				{ label: t('confirm.cancel'), value: false },
+				{ label: t('confirm.overwriteButton'), value: true },
 			],
 			dismissed: false,
 		});
@@ -142,9 +147,9 @@ export class ModalPublishUi implements PublishUi {
 			title: t('confirm.duplicateTitle'),
 			render: (el) => paragraph(el, t('confirm.duplicate', { path: otherPath })),
 			choices: [
-				{ label: t('confirm.publishNew'), value: 'new', cta: true },
-				{ label: t('confirm.duplicateUpdate'), value: 'update' },
 				{ label: t('confirm.cancel'), value: 'cancel' },
+				{ label: t('confirm.duplicateUpdate'), value: 'update' },
+				{ label: t('confirm.publishNew'), value: 'new', cta: true },
 			],
 			dismissed: 'cancel',
 		});
@@ -156,8 +161,8 @@ export class ModalPublishUi implements PublishUi {
 			title: t('confirm.recreateTitle'),
 			render: (el) => paragraph(el, t('confirm.recreate')),
 			choices: [
-				{ label: t('confirm.publishNew'), value: true, cta: true },
 				{ label: t('confirm.cancel'), value: false },
+				{ label: t('confirm.publishNew'), value: true, cta: true },
 			],
 			dismissed: false,
 		});

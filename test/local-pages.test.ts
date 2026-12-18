@@ -1,6 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { publishNote, withdrawNote } from '../src/publish/flow';
 import { LocalServer } from '../src/api/local';
+import { parseUploadRoute } from '../src/upload-mode';
 import { jsonBody, makeHarness, pageDetail } from './flow-helpers';
 
 function setup(bound = false) {
@@ -21,7 +22,7 @@ function setup(bound = false) {
 		withdraw: { page: { ...page, online: false } },
 		status: { page },
 	};
-	const server = new LocalServer(36677, '', async (req) => {
+	const server = new LocalServer(parseUploadRoute(36677)!, '', async (req) => {
 		const op = new URL(req.url).pathname.slice(6);
 		calls.push(op);
 		if (req.body) payloads[op] = jsonBody(req);

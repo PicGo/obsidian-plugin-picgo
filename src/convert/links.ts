@@ -5,6 +5,8 @@ import type { DegradationKind, LinkResolver } from './types';
 export interface LinkContext {
 	resolver: LinkResolver;
 	count(kind: DegradationKind): void;
+	/** Records the name of a linked note that is not published (`unpublishedLink`), as typed, without `.md`. */
+	unpublishedNote?(name: string): void;
 	/** Hides generated Markdown from later steps. Without it the text is returned as is. */
 	stash?(text: string): string;
 }
@@ -41,7 +43,7 @@ function convertWikilink(inner: string, ctx: LinkContext, stash: (text: string) 
 
 	if (path === '') {
 		// A link inside this note has no page address of its own.
-		ctx.count('unpublishedLink');
+		ctx.count('headingLink');
 		const heading = (hash === -1 ? '' : target.slice(hash + 1)).replace(/^\^/, '').split('#').join(' > ').trim();
 		return stash(alias !== '' ? alias : heading !== '' ? heading : inner);
 	}
@@ -50,6 +52,7 @@ function convertWikilink(inner: string, ctx: LinkContext, stash: (text: string) 
 	const url = publishedUrl(path, ctx.resolver);
 	if (url === null) {
 		ctx.count('unpublishedLink');
+		ctx.unpublishedNote?.(path.replace(/\.md$/i, ''));
 		return stash(display);
 	}
 	return stash(`[${escapeBrackets(display)}](${encodeHref(url)})`);
@@ -78,6 +81,7 @@ function convertMarkdownLink(text: string, rawTarget: string, ctx: LinkContext, 
 	const url = publishedUrl(decodePath(path), ctx.resolver);
 	if (url === null) {
 		ctx.count('unpublishedLink');
+		ctx.unpublishedNote?.(decodePath(path).replace(/\.md$/i, ''));
 		return text;
 	}
 	// Only the address is hidden: the link text is ordinary Markdown for the later steps.

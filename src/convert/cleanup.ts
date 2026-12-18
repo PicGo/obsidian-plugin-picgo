@@ -5,6 +5,8 @@ import type { DegradationKind, LinkResolver } from './types';
 /** What every text step can do besides returning new text. */
 export interface StepContext {
 	count(kind: DegradationKind): void;
+	/** Name of a linked note that is not published, for the publish confirmation. */
+	unpublishedNote(name: string): void;
 	/** Shared by every segment of one note. */
 	resolver: LinkResolver;
 	/** One registry per note: a file used in several segments is registered once. */

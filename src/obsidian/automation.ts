@@ -1,22 +1,16 @@
 import { getFrontMatterInfo, parseYaml, type Editor, type Plugin, type TAbstractFile, type TFile } from 'obsidian';
 import { ClippingQueue, allowed, intercept, watch } from '../images/automation';
 import { processImages } from '../images/batch';
-import { imageLink } from '../images/references';
 import { MAX_UPLOAD_BYTES } from '../constants';
 import { t } from '../i18n';
 import { optionsOf, runImages } from './image-commands';
-import {
-	fetchImage,
-	isImage,
-	knownImages,
-	localLink,
-	rememberImage,
-	remoteTarget,
-	saveAttachment,
-} from './image-files';
+import { fetchImage, isImage, knownImages, rememberImage, remoteTarget } from './image-files';
+import { applyEdits, dropOffset } from './editor-edits';
 import { showNotice } from './notices';
-import { providers, unavailable } from './providers';
+import { providers } from './providers';
+import { explainNoUpload } from './sign-in';
 import type { Session } from './session';
+import { insertPlaceholders, uploadPlaceholders } from './uploading';
 
 function optedIn(source: string) {
 	try {
@@ -28,68 +22,41 @@ function optedIn(source: string) {
 	}
 }
 
-async function paste(
-	session: Session,
-	file: TFile,
-	editor: Editor,
-	files: File[],
-	text: string,
-	enabled: () => boolean,
-) {
+/** Text pasted with remote images: the text goes in at once, the images are rehosted, then the text is swapped. */
+async function relayPaste(session: Session, file: TFile, editor: Editor, text: string, enabled: () => boolean) {
 	const { app } = session;
 	const options = optionsOf(app);
 	const start = editor.getCursor('from');
 	const offset = editor.posToOffset(start);
 	// Put text in immediately, so a slow or failed transfer never discards it.
-	if (text) editor.replaceSelection(text);
+	editor.replaceSelection(text);
 	const snapshot = editor.getValue();
-	const end = text ? editor.offsetToPos(offset + text.length) : editor.getCursor('to');
 	const current = () => enabled() && app.workspace.activeEditor?.file === file && editor.getValue() === snapshot;
 	const services = await providers(session);
-	const links: string[] = [];
-	if (!services.routes.upload) showNotice(unavailable(services.routes));
-	if (text) {
-		let body = text;
-		if (!files.length && services.routes.upload) {
-			const known = knownImages(session);
-			const result = await processImages(
-				text,
-				options,
-				(target) => !!remoteTarget(target, options, known),
-				async (target) => {
-					if (!current() || !optionsOf(app).network) throw new Error('Paste changed');
-					const image = await fetchImage(remoteTarget(target, options, known)!);
-					if (!current() || !optionsOf(app).network) throw new Error('Paste changed');
-					const url = await services.upload(image);
-					rememberImage(session, url);
-					return url;
-				},
-			);
-			body = result.text;
-			if (result.failed)
-				showNotice(
-					t('images.done', { done: result.urls.size, failed: result.failed, skipped: result.skipped }),
-				);
-		}
-		links.push(body);
+	if (!services.routes.upload) {
+		await explainNoUpload(session, services.routes);
+		return;
 	}
-	for (const item of files) {
-		const image = { fileName: item.name, bytes: await item.arrayBuffer(), contentType: item.type || null };
-		let url: string;
-		try {
-			if (!current()) throw new Error('Paste changed');
-			url = await services.upload(image);
+	const known = knownImages(session);
+	const result = await processImages(
+		text,
+		options,
+		(target) => !!remoteTarget(target, options, known),
+		async (target) => {
+			if (!current() || !optionsOf(app).network) throw new Error('Paste changed');
+			const image = await fetchImage(remoteTarget(target, options, known)!);
+			if (!current() || !optionsOf(app).network) throw new Error('Paste changed');
+			const url = await services.upload(image);
 			rememberImage(session, url);
-		} catch {
-			url = localLink((await saveAttachment(app, file, image)).path);
-			if (services.routes.upload) showNotice(t('images.kept'));
-		}
-		links.push(imageLink({ alt: item.name }, url, options));
-	}
-	const replacement = links.join('\n');
-	if (replacement === text) return;
-	if (current()) editor.replaceRange(replacement, start, end);
-	else showNotice(t('images.changed') + '\n' + links.slice(text ? 1 : 0).join('\n'));
+			return url;
+		},
+	);
+	if (result.failed)
+		showNotice(t('images.done', { done: result.urls.size, failed: result.failed, skipped: result.skipped }));
+	if (result.text === text) return;
+	// Offsets of the pasted text become offsets in the note; only the image links change.
+	if (current()) applyEdits(editor, result.edits.map((edit) => ({ ...edit, start: edit.start + offset, end: edit.end + offset })));
+	else showNotice(t('images.changed'));
 }
 
 export function registerAutomation(plugin: Plugin, session: Session) {
@@ -110,13 +77,22 @@ export function registerAutomation(plugin: Plugin, session: Session) {
 		const text = kind === 'paste' ? data.getData('text/plain').replace(/\r\n?/g, '\n') : '';
 		if (!files.length && (!options.network || !text.includes('!['))) return;
 		const source = editor.getValue();
-		const before = source.slice(0, editor.posToOffset(editor.getCursor('from')));
-		const after = source.slice(editor.posToOffset(editor.getCursor('to')));
+		// A drop goes where the mouse is, not to the cursor; a paste replaces the selection.
+		const at = kind === 'drop' && event instanceof DragEvent ? dropOffset(editor, event) : null;
+		const before = source.slice(0, at ?? editor.posToOffset(editor.getCursor('from')));
+		const after = source.slice(at ?? editor.posToOffset(editor.getCursor('to')));
 		if (!intercept(options, kind, files.length, text, { before, after })) return;
 		event.preventDefault();
+		if (files.length) {
+			// Placeholders go in right away; uploads of several pastes or drops may overlap and finish in any order.
+			const placeholders = insertPlaceholders(editor, files, text, at);
+			const enabled = () => active && optionsOf(app)[kind];
+			void session.attempt('automatic image upload', () => uploadPlaceholders(session, file, files, placeholders, enabled));
+			return;
+		}
 		const enabled = () => active && optionsOf(app)[kind] && optedIn(editor.getValue());
 		void session.attempt('automatic image upload', () =>
-			session.exclusive(() => paste(session, file, editor, files, text, enabled)),
+			session.exclusive(() => relayPaste(session, file, editor, text, enabled)),
 		);
 	};
 	plugin.registerEvent(

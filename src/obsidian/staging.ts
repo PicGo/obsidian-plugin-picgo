@@ -37,8 +37,8 @@ export function stageFor(app: App, notePath: string): Staging | null {
 				title: t('route.bind'),
 				render: (el) => el.createEl('p', { text: id ? t('route.restore', { id }) : t('route.pending') }),
 				choices: [
-					{ label: t(id ? 'route.bind' : 'route.forget'), value: true },
 					{ label: t('confirm.cancel'), value: false },
+					{ label: t(id ? 'route.bind' : 'route.forget'), value: true },
 				],
 				dismissed: false,
 			}),

@@ -3,9 +3,11 @@ import { defaultDeviceName } from './device';
 import { imageSettings } from './obsidian/image-settings';
 import { getEnvironment } from './env';
 import { t } from './i18n';
-import { openExternal } from './obsidian/notices';
+import { docsDescription, openExternal } from './obsidian/notices';
 import type { Session } from './obsidian/session';
-import { connectionSettings } from './obsidian/providers';
+import { otherModesAvailable, remoteMode, uploadMode } from './obsidian/providers';
+import { appSettings, coreSettingsUi } from './obsidian/upload-settings';
+import { LS_UPLOAD_MODE, uploadModeOf, uploadModes } from './upload-mode';
 
 export class PicGoSettingTab extends PluginSettingTab {
 	private stopListening: (() => void) | null = null;
@@ -24,41 +26,62 @@ export class PicGoSettingTab extends PluginSettingTab {
 
 		const { containerEl } = this;
 		containerEl.empty();
-		connectionSettings(containerEl, this.session);
+		const mode = uploadMode(this.session);
+
+		if (otherModesAvailable(this.session)) {
+			new Setting(containerEl).setName(t('settings.uploadMode')).addDropdown((dropdown) => {
+				for (const option of uploadModes(Platform.isDesktop)) {
+					dropdown.addOption(option, t(option === 'app' && !Platform.isDesktop ? 'mode.appMobile' : `mode.${option}`));
+				}
+				dropdown.setValue(mode).onChange((value) => {
+					// Only this choice changes the mode; signing in or out never does.
+					this.app.saveLocalStorage(LS_UPLOAD_MODE, uploadModeOf(value, Platform.isDesktop));
+					this.display();
+				});
+			});
+			if (mode === 'app') appSettings(containerEl, this.session, () => this.display());
+			if (mode === 'core') coreSettingsUi(containerEl, this.session);
+		}
+
+		const cloud = new Setting(containerEl).setName(t('settings.cloudHeading')).setHeading();
+		const cloudDesc =
+			mode === 'core'
+				? 'settings.cloudForPages'
+				: mode === 'app'
+					? remoteMode(this.session)
+						? 'settings.cloudForPagesRemote'
+						: 'settings.cloudForPagesApp'
+					: 'settings.cloudForAll';
+		cloud.setDesc(docsDescription(t(cloudDesc), 'pages', 'PicGo Pages'));
+		this.accountSettings(containerEl);
+
 		imageSettings(containerEl, this.app);
 
-		new Setting(containerEl)
-			.setName(t('settings.environment'))
-			.setDesc(t('settings.environmentDesc'))
-			.addDropdown((dropdown) =>
-				dropdown
-					.addOption('production', t('settings.environmentProduction'))
-					.addOption('staging', t('settings.environmentStaging'))
-					.setValue(getEnvironment(this.session.data.environment).id)
-					.onChange((value) =>
-						this.session.attempt('switch environment failed', () => this.session.setEnvironment(getEnvironment(value).id)),
-					),
-			);
-
-		new Setting(containerEl)
-			.setName(t('settings.deviceName'))
-			.setDesc(t('settings.deviceNameDesc'))
-			.addText((text) =>
-				text
-					.setPlaceholder(defaultDeviceName(Platform))
-					.setValue(this.session.deviceName())
-					.onChange((value) => this.session.setDeviceName(value)),
-			);
+		new Setting(containerEl).setName(t('settings.advanced')).setHeading();
+		// No environment choice for users. Developers set `"environment": "staging"` in data.json; while it is on,
+		// this row is the way back to PicGo Cloud.
+		if (getEnvironment(this.session.data.environment).id === 'staging') {
+			new Setting(containerEl)
+				.setName(t('settings.stagingActive'))
+				.setDesc(t('settings.stagingActiveDesc'))
+				.addButton((button) =>
+					button
+						.setButtonText(t('settings.useProduction'))
+						.onClick(() => void this.session.attempt('switch environment failed', () => this.session.setEnvironment('production'))),
+				);
+		}
 
 		new Setting(containerEl)
 			.setName(t('settings.clearUploadCache'))
-			.setDesc(t('settings.clearUploadCacheDesc'))
+			.setDesc(docsDescription(t('settings.clearUploadCacheDesc'), 'pages', 'PicGo Pages'))
 			.addButton((button) =>
 				button
-					.setButtonText(t('settings.clearUploadCache'))
+					.setButtonText(t('settings.clearUploadCacheButton'))
 					.onClick(() => void this.session.attempt('clear upload cache failed', () => this.session.clearUploadCache())),
 			);
+	}
 
+	private accountSettings(containerEl: HTMLElement): void {
 		const account = new Setting(containerEl).setName(t('settings.account'));
 		if (this.session.isSignedIn()) {
 			account
@@ -89,6 +112,16 @@ export class PicGoSettingTab extends PluginSettingTab {
 					.addButton((button) => button.setButtonText(t('settings.signInManual')).onClick(() => start('manual')));
 			}
 		}
+
+		new Setting(containerEl)
+			.setName(t('settings.deviceName'))
+			.setDesc(t('settings.deviceNameDesc'))
+			.addText((text) =>
+				text
+					.setPlaceholder(defaultDeviceName(Platform))
+					.setValue(this.session.deviceName())
+					.onChange((value) => this.session.setDeviceName(value)),
+			);
 	}
 
 	hide(): void {

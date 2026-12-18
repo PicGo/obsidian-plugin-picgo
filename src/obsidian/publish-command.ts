@@ -9,8 +9,9 @@ import type { Session } from './session';
 import { VaultNoteAccess } from './vault-adapter';
 import { providers, routeLabel, unavailable } from './providers';
 import { stageFor } from './staging';
+import { askToSignIn } from './sign-in';
 
-async function pageServices(session: Session, note: VaultNoteAccess) {
+async function pageServices(session: Session, note: VaultNoteAccess, purpose: 'publish' | 'withdraw', again: () => Promise<void>) {
 	const id = note.binding().pageId;
 	const staging = stageFor(session.app, note.path);
 	const selected = await providers(session, id);
@@ -22,7 +23,9 @@ async function pageServices(session: Session, note: VaultNoteAccess) {
 		return null;
 	}
 	if (!routes.pages) {
-		showNotice(unavailable(routes));
+		// Pages always end up on PicGo Cloud: without the app's own sign-in, this device's account is the way there.
+		if (!session.isSignedIn()) await askToSignIn(session, purpose, routes, again);
+		else showNotice(unavailable(routes));
 		return null;
 	}
 	const guard = () => {
@@ -50,7 +53,7 @@ export async function runPublish(session: Session, file: TFile): Promise<void> {
 		const progress = new ProgressNotice();
 		const note = new VaultNoteAccess(session.app, file);
 		try {
-			const services = await pageServices(session, note);
+			const services = await pageServices(session, note, 'publish', () => runPublish(session, file));
 			if (!services) return;
 			const outcome = await publishNote({
 				...services,
@@ -85,7 +88,7 @@ export async function runWithdraw(session: Session, file: TFile): Promise<void> 
 		const progress = new ProgressNotice();
 		try {
 			const note = new VaultNoteAccess(session.app, file);
-			const services = await pageServices(session, note);
+			const services = await pageServices(session, note, 'withdraw', () => runWithdraw(session, file));
 			if (!services) return;
 			if (!(await confirmWithdraw(session.app))) return;
 			services.checkBinding();
