@@ -17,8 +17,8 @@ Manage images in Obsidian with PicGo and publish notes to [PicGo Pages](https://
 
 The plugin is not in the community directory yet. Two ways to install it:
 
-- **BRAT.** Install the [BRAT](https://github.com/TfTHacker/obsidian42-brat) plugin, choose **Add beta plugin** and enter `PicGo/obsidian-plugin-picgo`. The repository is currently private, so you need access to it.
-- **Manually.** Download `picgo-<version>.zip` from [Releases](https://github.com/PicGo/obsidian-plugin-picgo/releases) (repository access required), not GitHub’s **Source code (zip)**. Extract it into `<Vault>/.obsidian/plugins/`. Check that `main.js` is at `plugins/picgo/main.js`, not `plugins/picgo/picgo/main.js`. Restart Obsidian and enable **PicGo** under **Settings → Community plugins**.
+- **BRAT.** Install the [BRAT](https://github.com/TfTHacker/obsidian42-brat) plugin, choose **Add beta plugin** and enter `PicGo/obsidian-plugin-picgo`.
+- **Manually.** Download `picgo-<version>.zip` from [Releases](https://github.com/PicGo/obsidian-plugin-picgo/releases), not GitHub’s **Source code (zip)**. Extract it into `<Vault>/.obsidian/plugins/`. Check that `main.js` is at `plugins/picgo/main.js`, not `plugins/picgo/picgo/main.js`. Restart Obsidian and enable **PicGo** under **Settings → Community plugins**.
 
 To update manually, disable PicGo, replace the plugin files with the files from the new ZIP, and enable it again. Keep `data.json` and the rest of your existing `picgo/` folder.
 
