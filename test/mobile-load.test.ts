@@ -7,7 +7,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { TOKEN_SECRET_ID } from '../src/constants';
 import { t } from '../src/i18n';
 import { OPTIONS_KEY } from '../src/images/options';
-import { LS_CORE_COMMAND, LS_REMOTE, LS_REMOTE_ROUTE, LS_UPLOAD_MODE } from '../src/upload-mode';
+import { LS_CORE_COMMAND, LS_LEGACY_PORT, LS_REMOTE, LS_REMOTE_ROUTE, LS_UPLOAD_MODE, LS_UPLOAD_ROUTE } from '../src/upload-mode';
 
 /**
  * Loads the bundled plugin the way mobile Obsidian does: `require` gives only `obsidian`, with
@@ -520,6 +520,12 @@ describe('declarative settings tab', () => {
 		await tab.setControlValue('image.paste', true);
 		expect(storage.get(OPTIONS_KEY)).toMatchObject({ delay: 3000, paste: true });
 		expect(tab.getControlValue('image.delay')).toBe(3000);
+		// Obsidian stores `defaultValue` (or 0) when a number field is cleared: the delay must not end up below its minimum.
+		for (const [key, fallback] of [['image.delay', 1500], ['image.width', 0]] as const) {
+			const number = control(tab, key);
+			expect(number.defaultValue).toBe(fallback);
+			expect(number.validate!(fallback as never)).toBeFalsy();
+		}
 	});
 
 	it('turns the clipping watcher off when its folder changes', async () => {
@@ -531,8 +537,72 @@ describe('declarative settings tab', () => {
 	});
 
 	it('re-renders when the sign-in state changes', async () => {
-		const harness = await exercise({ desktop: false, secrets: signedIn });
-		expect(harness.updates).toBeGreaterThan(0);
+		const { tab, harness } = await tabOf({ desktop: false, secrets: signedIn });
+		const before = harness.updates;
+		// The revoke request fails offline; the sign-out still forgets the token on this device.
+		await (tab as unknown as { session: { signOut(): Promise<void> } }).session.signOut();
+		expect(harness.updates).toBeGreaterThan(before);
+	});
+
+	/** A `Setting` for `render` rows whose text fields keep their handlers, so a test can type into them. */
+	const rendered = (tab: Tab, name: string) => {
+		const texts: Array<{ value: string; inputEl: Record<string, () => void>; changed: Array<(value: string) => unknown> }> = [];
+		const setting = {
+			setDesc: () => setting,
+			addButton: () => setting,
+			addText(build: (text: unknown) => void) {
+				const field = { value: '', inputEl: {} as Record<string, () => void>, changed: [] as Array<(value: string) => unknown> };
+				const text = {
+					inputEl: field.inputEl,
+					setValue: (value: string) => ((field.value = value), text),
+					getValue: () => field.value,
+					setPlaceholder: () => text,
+					onChange: (listener: (value: string) => unknown) => (field.changed.push(listener), text),
+				};
+				build(text);
+				texts.push(field);
+				return setting;
+			},
+		};
+		rows(tab.getSettingDefinitions()).find(({ def }) => def.name === name)!.def.render!(setting, {});
+		return texts[0]!;
+	};
+	const type = async (field: ReturnType<typeof rendered>, value: string, via: 'change' | 'input') => {
+		field.value = value;
+		if (via === 'change') field.inputEl.onchange!();
+		else for (const listener of field.changed) await listener(value);
+		await settle();
+	};
+
+	it('stores upload routes as normalized URLs and keeps invalid ones out', async () => {
+		const { tab, storage } = await tabOf({ desktop: true, storage: { [LS_UPLOAD_MODE]: 'app', [LS_LEGACY_PORT]: 36688 } });
+		const local = rendered(tab, t('route.route'));
+		await type(local, 'ftp://example.com', 'change');
+		expect(storage.get(LS_UPLOAD_ROUTE)).toBeUndefined();
+		expect(storage.get(LS_LEGACY_PORT)).toBe(36688);
+		await type(local, 'http://localhost:36690/upload', 'change');
+		expect(storage.get(LS_UPLOAD_ROUTE)).toBe('http://127.0.0.1:36690/upload');
+		expect(storage.get(LS_LEGACY_PORT)).toBeNull();
+		expect(local.value).toBe('http://127.0.0.1:36690/upload');
+
+		await tab.setControlValue('remote', true);
+		const remoteRoute = rendered(tab, t('remote.route'));
+		await type(remoteRoute, 'not a url', 'change');
+		expect(storage.get(LS_REMOTE_ROUTE)).toBeUndefined();
+		await type(remoteRoute, ' https://picgo.example.com/upload ', 'change');
+		expect(storage.get(LS_REMOTE_ROUTE)).toBe('https://picgo.example.com/upload');
+	});
+
+	it('keeps the local and remote server secrets apart, in secret storage only', async () => {
+		const { tab, storage, secrets } = await tabOf({
+			desktop: true,
+			storage: { [LS_UPLOAD_MODE]: 'app', [LS_UPLOAD_ROUTE]: 'http://127.0.0.1:36690/upload' },
+		});
+		await type(rendered(tab, t('route.secretLabel')), ' local-secret ', 'input');
+		await tab.setControlValue('remote', true);
+		await type(rendered(tab, t('remote.secret')), 'remote-secret', 'input');
+		expect(Object.fromEntries(secrets)).toEqual({ 'picgo-server-36690': 'local-secret', 'picgo-remote-server': 'remote-secret' });
+		expect(JSON.stringify([...storage])).not.toMatch(/local-secret|remote-secret/);
 	});
 });
 

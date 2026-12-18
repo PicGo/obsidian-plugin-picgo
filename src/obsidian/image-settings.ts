@@ -1,6 +1,6 @@
 import type { App, SettingDefinitionItem } from 'obsidian';
 import { t } from '../i18n';
-import { safeFolder, OPTIONS_KEY, type ImageOptions } from '../images/options';
+import { imageOptions, safeFolder, OPTIONS_KEY, type ImageOptions } from '../images/options';
 import type { ControlBinding } from './control-binding';
 import { optionsOf } from './image-commands';
 
@@ -8,6 +8,7 @@ const TOGGLES = ['paste', 'drop', 'mixed', 'network', 'trash', 'clipper'] as con
 const FOLDERS = ['folder', 'temporary'] as const;
 const DESCRIPTIONS = ['keep', 'default', 'none'] as const;
 const LIMITS = { width: [0, 9999], delay: [100, 60000] } as const;
+const DEFAULTS = imageOptions(undefined);
 
 type Folder = (typeof FOLDERS)[number];
 type Limited = keyof typeof LIMITS;
@@ -23,11 +24,13 @@ export function imageDefinitions(): SettingDefinitionItem[] {
 		...(desc ? { desc } : {}),
 		control: { type: 'toggle' as const, key: `image.${key}` },
 	});
+	// Obsidian stores `defaultValue` (or 0) when the field is cleared; the defaults of `optionsOf` keep that meaningful.
 	const number = (key: Limited) => ({
 		name: t(`auto.${key}`),
 		control: {
 			type: 'number' as const,
 			key: `image.${key}`,
+			defaultValue: DEFAULTS[key],
 			min: LIMITS[key][0],
 			max: LIMITS[key][1],
 			step: 1,
