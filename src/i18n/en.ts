@@ -94,7 +94,7 @@ export const en = {
 	'auto.network': 'Automatically re-upload remote images',
 	'auto.exclude': 'Excluded domains (comma-separated)',
 	'auto.temporary': 'Temporary download folder',
-	'auto.trash': 'Clean up local images after batch upload',
+	'auto.trash': 'Clean up local images after upload',
 	'auto.width': 'Default image width (0 to preserve)',
 	'auto.description': 'Image description',
 	'auto.keep': 'Keep',
@@ -210,5 +210,5 @@ export const en = {
 	'core.checkFailed': 'PicGo-Core check failed: {{reason}}',
 	'auto.mixedDesc': 'Also upload images when the clipboard contains both image files and text, such as copying from a browser or document.',
 	'auto.networkDesc': 'Download external https:// images and re-upload them to your image host when pasting or batch uploading (except excluded domains).',
-	'auto.trashDesc': 'After a manual batch upload succeeds, ask whether to move unreferenced local images to the vault trash.',
+	'auto.trashDesc': 'After manually uploading local vault images, ask whether to move unreferenced original files to the vault trash.',
 };

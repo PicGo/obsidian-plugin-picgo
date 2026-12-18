@@ -95,7 +95,7 @@ export const zh = {
 	'auto.network': '是否自动转存网络图片',
 	'auto.exclude': '排除域名（逗号分隔）',
 	'auto.temporary': '临时下载目录',
-	'auto.trash': '批量上传后清理本地原图',
+	'auto.trash': '上传后清理本地原图',
 	'auto.width': '默认图片宽度（0 表示保留原样）',
 	'auto.description': '图片描述',
 	'auto.keep': '保留',
@@ -209,5 +209,5 @@ export const zh = {
 	'core.checkFailed': 'PicGo-Core 检测失败：{{reason}}',
 	'auto.mixedDesc': '当剪贴板同时包含图片和文字时（例如从浏览器、微信或文档复制），也自动上传其中的图片。',
 	'auto.networkDesc': '粘贴或批量上传时，将外部 https:// 图片下载并重新上传到你的图床（排除域名中的图片除外）。',
-	'auto.trashDesc': '手动批量上传全部成功后，弹窗询问是否将库里不再被引用的本地原图移至回收站。',
+	'auto.trashDesc': '手动上传库内本地图片成功后，弹窗询问是否将不再被引用的原图移至回收站。',
 } satisfies Record<MessageKey, string>;
