@@ -4,8 +4,6 @@
 
 用 PicGo 管理 Obsidian 中的图片，用 [PicGo Cloud](https://cloud.picgo.app) 把笔记发布成网页。
 
-> 状态：早期开发中，尚未上架 Obsidian 社区插件目录。
-
 ## 功能
 
 - 把当前笔记（嵌入、Callout、Wiki 链接）转换成 PicGo Cloud 能渲染的 Markdown。
@@ -15,9 +13,11 @@
 
 ## 安装
 
-插件还没有上架社区目录，目前有两种安装方式：
+推荐从社区插件市场安装：在 Obsidian 中打开 **设置 → 第三方插件**，按提示开启社区插件，点击 **浏览**，搜索 **PicGo**，点击 **安装** 后再点 **启用**。也可以打开 [PicGo 的社区插件页面](https://community.obsidian.md/plugins/picgo)，点击 **Add to Obsidian**。
 
-- **BRAT**：安装 [BRAT](https://github.com/TfTHacker/obsidian42-brat) 插件，选择 **Add beta plugin**，填入 `PicGo/obsidian-plugin-picgo`。
+其他安装方式：
+
+- **BRAT**（用于安装测试版和开发版）：安装 [BRAT](https://github.com/TfTHacker/obsidian42-brat) 插件，选择 **Add beta plugin**，填入 `PicGo/obsidian-plugin-picgo`。
 - **手动安装**：从 [Releases](https://github.com/PicGo/obsidian-plugin-picgo/releases) 下载 `picgo-<版本号>.zip`，不要下载 GitHub 自动生成的 **Source code (zip)**。解压到 `<Vault>/.obsidian/plugins/`，确认文件路径是 `plugins/picgo/main.js`，没有多套一层 `picgo/`。重启 Obsidian，在 **设置 → 第三方插件** 中启用 **PicGo**。
 
 手动更新时，先停用 PicGo，用新 ZIP 里的插件文件覆盖旧文件，再重新启用。请保留 `data.json` 和 `picgo/` 下的其他本地文件。

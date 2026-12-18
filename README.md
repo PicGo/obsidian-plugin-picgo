@@ -4,8 +4,6 @@ English | [简体中文](README.zh-CN.md)
 
 Manage images in Obsidian with PicGo and publish notes to [PicGo Pages](https://docs.picgo.app/cloud/pages) on [PicGo Cloud](https://cloud.picgo.app).
 
-> Status: early development. Not available in the Obsidian community plugin directory yet.
-
 ## What it does
 
 - Converts the current note (embeds, callouts, wikilinks) into Markdown that PicGo Cloud can render.
@@ -15,9 +13,11 @@ Manage images in Obsidian with PicGo and publish notes to [PicGo Pages](https://
 
 ## Install
 
-The plugin is not in the community directory yet. Two ways to install it:
+Install PicGo from the community plugins directory. In Obsidian, open **Settings → Community plugins**, turn on community plugins if asked, choose **Browse**, search for **PicGo** and select **Install**, then **Enable**. You can also open the [PicGo page in the community directory](https://community.obsidian.md/plugins/picgo) and choose **Add to Obsidian**.
 
-- **BRAT.** Install the [BRAT](https://github.com/TfTHacker/obsidian42-brat) plugin, choose **Add beta plugin** and enter `PicGo/obsidian-plugin-picgo`.
+Other ways to install it:
+
+- **BRAT**, for test and development builds. Install the [BRAT](https://github.com/TfTHacker/obsidian42-brat) plugin, choose **Add beta plugin** and enter `PicGo/obsidian-plugin-picgo`.
 - **Manually.** Download `picgo-<version>.zip` from [Releases](https://github.com/PicGo/obsidian-plugin-picgo/releases), not GitHub’s **Source code (zip)**. Extract it into `<Vault>/.obsidian/plugins/`. Check that `main.js` is at `plugins/picgo/main.js`, not `plugins/picgo/picgo/main.js`. Restart Obsidian and enable **PicGo** under **Settings → Community plugins**.
 
 To update manually, disable PicGo, replace the plugin files with the files from the new ZIP, and enable it again. Keep `data.json` and the rest of your existing `picgo/` folder.
