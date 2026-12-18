@@ -179,3 +179,18 @@ export async function selectRoutes(
 		return { upload: 'local', pages: fallback, reason: login ? 'login' : 'version' };
 	}
 }
+
+export type AppCheck = { connected: false; reason: 'offline' | 'secret' } | { connected: true; routes: Routes };
+
+/**
+ * The «Check connection» of the PicGo app mode. It reports the PicGo app only: when the app is not reachable or
+ * refuses the secret, the result says so instead of showing the PicGo Cloud routes a publish could fall back to.
+ * When connected, uploads go to the app and the pages route is what a new page would use.
+ */
+export async function checkApp(server: LocalServer | null, signedIn: boolean): Promise<AppCheck> {
+	const uploads = await selectRoutes('app', server, signedIn);
+	if (uploads.upload !== 'local') return { connected: false, reason: uploads.reason === 'secret' ? 'secret' : 'offline' };
+	const pages = await selectRoutes('app', server, signedIn, null);
+	if (pages.upload !== 'local') return { connected: false, reason: pages.reason === 'secret' ? 'secret' : 'offline' };
+	return { connected: true, routes: pages };
+}

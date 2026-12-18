@@ -202,4 +202,7 @@ export const zh = {
 	'degradation.noteSeparator': '、',
 	'degradation.moreNotes': '{{notes}}…（共 {{total}} 篇）',
 	'settings.clearUploadCacheButton': '清空缓存',
+	'route.checking': '正在检测…',
+	'route.connected': '已连接 PicGo 桌面端。{{routes}}',
+	'core.notFound': 'PicGo-Core 无法使用。{{reason}}',
 } satisfies Record<MessageKey, string>;

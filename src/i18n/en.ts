@@ -203,4 +203,7 @@ export const en = {
 	'degradation.noteSeparator': ', ',
 	'degradation.moreNotes': '{{notes}} and {{more}} more',
 	'settings.clearUploadCacheButton': 'Clear cache',
+	'route.checking': 'Checking…',
+	'route.connected': 'Connected to the PicGo app. {{routes}}',
+	'core.notFound': 'PicGo-Core is not working. {{reason}}',
 };

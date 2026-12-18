@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LocalServer, selectRoutes } from '../src/api/local';
+import { checkApp, LocalServer, selectRoutes } from '../src/api/local';
 import type { HttpRequest } from '../src/api/transport';
 import { imageOptions } from '../src/images/options';
 import {
@@ -205,5 +205,46 @@ describe('remote server mode', () => {
 
 	it('uses its own upload cache', () => {
 		expect(cachePrefixOf('app', parseRemoteRoute('https://e.org/upload')!, { command: 'picgo', config: '' })).toBe('remote:https://e.org/upload\n');
+	});
+});
+
+describe('Check connection of the PicGo app', () => {
+	const route = parseUploadRoute(36677)!;
+	const server = (respond: (req: HttpRequest) => ReturnType<typeof reply>) => new LocalServer(route, 's', async (req) => respond(req));
+
+	it.each([true, false])('reports an offline app, never the Cloud fallback (signed in: %s)', async (signedIn) => {
+		const offline = server(() => reply({}));
+		expect(await checkApp(offline, signedIn)).toEqual({ connected: false, reason: 'offline' });
+	});
+
+	it('reports a refused secret', async () => {
+		const refused = server((req) => (req.url.endsWith('/heartbeat') ? alive : reply({ success: false }, 401)));
+		expect(await checkApp(refused, true)).toEqual({ connected: false, reason: 'secret' });
+	});
+
+	it('reports a secret refused only by the page routes', async () => {
+		const pagesRefused = server((req) =>
+			req.url.endsWith('/heartbeat') ? alive : req.url.includes('/page/') ? reply({ success: false }, 401) : reply({}, 404),
+		);
+		expect(await checkApp(pagesRefused, true)).toEqual({ connected: false, reason: 'secret' });
+	});
+
+	it('shows the app for uploads and pages when it answers', async () => {
+		const up = server((req) =>
+			req.url.endsWith('/heartbeat') ? alive : req.url.includes('/page/') ? reply({ success: true, result: { items: [], hasMore: false } }) : reply({}, 404),
+		);
+		expect(await checkApp(up, false)).toEqual({ connected: true, routes: { upload: 'local', pages: 'local', page: undefined } });
+	});
+
+	it('keeps uploads on the app when pages need the plugin account', async () => {
+		const noLogin = server((req) =>
+			req.url.endsWith('/heartbeat') ? alive : req.url.includes('/page/') ? reply({ code: 'PAGE_LOGIN_REQUIRED' }, 401) : reply({}, 404),
+		);
+		expect(await checkApp(noLogin, true)).toEqual({ connected: true, routes: { upload: 'local', pages: 'cloud', reason: 'login' } });
+		expect(await checkApp(noLogin, false)).toEqual({ connected: true, routes: { upload: 'local', pages: null, reason: 'login' } });
+	});
+
+	it('treats a missing server as not connected', async () => {
+		expect(await checkApp(null, true)).toEqual({ connected: false, reason: 'offline' });
 	});
 });

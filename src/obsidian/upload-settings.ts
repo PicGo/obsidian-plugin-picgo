@@ -1,5 +1,6 @@
 import { Platform, Setting } from 'obsidian';
 import { CoreError } from '../api/core';
+import { checkApp, type AppCheck } from '../api/local';
 import { t } from '../i18n';
 import {
 	DEFAULT_CORE_COMMAND,
@@ -19,7 +20,7 @@ import {
 	coreSettings,
 	coreUploader,
 	localRoute,
-	providers,
+	localServer,
 	REMOTE_SECRET_ID,
 	remoteMode,
 	routeLabel,
@@ -85,9 +86,24 @@ export function appSettings(el: HTMLElement, session: Session, refresh: () => vo
 	status.addButton((button) =>
 		button.setButtonText(t('route.check')).onClick(() =>
 			session.attempt('probe', async () => {
-				const { routes } = await providers(session, null);
-				status.setDesc(routeLabel(routes));
-				if (routes.reason) showNotice(unavailable(routes));
+				status.setDesc(t('route.checking'));
+				let result: AppCheck;
+				try {
+					result = await checkApp(await localServer(session), session.isSignedIn());
+				} catch (error) {
+					status.setDesc('');
+					throw error;
+				}
+				if (!result.connected) {
+					// Never the Cloud fallback here: the check is about the PicGo app.
+					const reason = t(`route.${result.reason}`);
+					status.setDesc(reason);
+					showNotice(reason);
+					return;
+				}
+				status.setDesc(t('route.connected', { routes: routeLabel(result.routes) }));
+				// Connected, but pages cannot go through the app (not signed in there, too old, …).
+				if (result.routes.reason) showNotice(unavailable(result.routes));
 			}),
 		),
 	);
@@ -143,12 +159,14 @@ export function coreSettingsUi(el: HTMLElement, session: Session): void {
 	const status = new Setting(el).setName(t('route.check'));
 	status.addButton((button) =>
 		button.setButtonText(t('route.check')).onClick(async () => {
+			status.setDesc(t('route.checking'));
 			try {
 				const version = await (await coreUploader(session)).version();
 				status.setDesc(t('core.found', { version }));
 			} catch (error) {
-				status.setDesc('');
-				showNotice(t('route.coreFailed', { reason: error instanceof CoreError ? error.reason : t('route.coreMissing') }));
+				const reason = error instanceof CoreError ? error.reason : t('route.coreMissing');
+				status.setDesc(t('core.notFound', { reason }));
+				showNotice(t('route.coreFailed', { reason }));
 			}
 		}),
 	);
