@@ -47,4 +47,15 @@ describe('i18n', () => {
 		expect(t('route.connected', { routes: 'x' })).toBe('✅ Connected to the PicGo app. x');
 		expect(t('core.found', { version: '3.3.4' })).toBe('✅ PicGo-Core 3.3.4');
 	});
+
+	it('marks the sign-in state of the account', () => {
+		setLocale('zh');
+		expect(t('settings.signedIn')).toBe('✅ 已在此设备登录。');
+		expect(t('settings.signedOut')).toBe('❌ 尚未登录。');
+		expect(t('settings.signedOutResumable').startsWith('❌ ')).toBe(true);
+		setLocale('en');
+		expect(t('settings.signedIn')).toBe('✅ Signed in on this device.');
+		expect(t('settings.signedOut')).toBe('❌ Not signed in.');
+		expect(t('settings.signedOutResumable').startsWith('❌ ')).toBe(true);
+	});
 });
