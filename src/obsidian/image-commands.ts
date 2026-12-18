@@ -73,8 +73,8 @@ async function offerTrash(app: App, files: Map<TFile, string>) {
 			)
 		)
 			continue;
-		// Always use the vault recycle bin, even if the user normally deletes permanently.
-		await app.vault.trash(file, false);
+		// Follows the user's "Deleted files" preference (system trash, vault .trash or permanent).
+		await app.fileManager.trashFile(file);
 	}
 }
 

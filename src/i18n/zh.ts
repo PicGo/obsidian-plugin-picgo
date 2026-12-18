@@ -84,7 +84,7 @@ export const zh = {
 	'images.none': '没有可处理的图片。',
 	'images.done': '图片：成功 {{done}}，失败 {{failed}}，跳过 {{skipped}}。',
 	'images.changed': '笔记已变更，未替换链接。重试前请检查已上传的文件。',
-	'images.trash': '将已无引用的本地附件移到回收站？',
+	'images.trash': '删除已无引用的本地附件？',
 	'images.kept': '部分图片传输失败，已保留本地文件。',
 	'images.continue': '继续',
 	'auto.heading': '本机图片处理',
@@ -209,7 +209,7 @@ export const zh = {
 	'core.checkFailed': 'PicGo-Core 检测失败：{{reason}}',
 	'auto.mixedDesc': '当剪贴板同时包含图片和文字时（例如从浏览器、微信或文档复制），也自动上传其中的图片。',
 	'auto.networkDesc': '粘贴或批量上传时，将外部 https:// 图片下载并重新上传到你的图床（排除域名中的图片除外）。',
-	'auto.trashDesc': '手动上传库内本地图片成功后，弹窗询问是否将不再被引用的原图移至回收站。',
+	'auto.trashDesc': '手动上传库内本地图片成功后，弹窗询问是否删除不再被引用的原图，按 Obsidian「已删除的文件」设置处理。',
 	'link.docs': '参考文档',
 	'settings.cloudForAll': '图片上传和 PicGo Pages 都使用这里的账号。',
 } satisfies Record<MessageKey, string>;

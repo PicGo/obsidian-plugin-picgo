@@ -2,6 +2,7 @@ import * as ipaddr from 'ipaddr.js';
 import { validHttps } from '../api/local';
 import { MAX_UPLOAD_BYTES } from '../constants';
 import { readLimited } from '../api/desktop';
+import type { NodeDns, NodeHttp, NodeIncomingMessage } from '../api/node';
 
 export function publicAddress(ip: string) {
 	return ipaddr.isValid(ip) && ipaddr.parse(ip).range() === 'unicast';
@@ -49,11 +50,11 @@ export function downloaded(type: string, bytes: ArrayBuffer) {
 }
 
 // Pin the validated address. No second lookup, redirect, proxy, cookie jar or credential headers.
-export async function downloadDesktop(url: URL, dns: typeof import('dns/promises'), https: typeof import('https')) {
+export async function downloadDesktop(url: URL, dns: NodeDns, https: NodeHttp) {
 	const addresses = await dns.lookup(url.hostname, { all: true });
 	const address = addresses[0];
 	if (!address || !addresses.every((a) => publicAddress(a.address))) throw new Error('Unsafe image source');
-	const response = await new Promise<import('http').IncomingMessage>((resolve, reject) => {
+	const response = await new Promise<NodeIncomingMessage>((resolve, reject) => {
 		const request = https.get(
 			url,
 			{
@@ -70,5 +71,6 @@ export async function downloadDesktop(url: URL, dns: typeof import('dns/promises
 		response.destroy();
 		throw new Error('Download failed');
 	}
-	return downloaded(response.headers['content-type'] ?? '', await readLimited(response, MAX_UPLOAD_BYTES));
+	const type = response.headers['content-type'];
+	return downloaded(typeof type === 'string' ? type : '', await readLimited(response, MAX_UPLOAD_BYTES));
 }

@@ -122,7 +122,7 @@ console.log(JSON.stringify([{ imgUrl: 'https://e.org/' + encodeURIComponent(requ
 `,
 			{ mode: 0o755 },
 		);
-		const modules = { childProcess, fs, os, path };
+		const modules = { childProcess, fs, os, path, process };
 		const uploader = new CoreUploader({ command: script, config: '' }, coreRunner(modules), coreTempWriter(modules));
 		expect(await uploader.version()).toBe('1.8.0');
 		expect(await uploader.upload(file)).toBe(`https://e.org/${encodeURIComponent('图 1.png')}`);
@@ -134,7 +134,7 @@ console.log(JSON.stringify([{ imgUrl: 'https://e.org/' + encodeURIComponent(requ
 	});
 
 	it('reports a command that does not exist', async () => {
-		const modules = { childProcess, fs, os, path };
+		const modules = { childProcess, fs, os, path, process };
 		const uploader = new CoreUploader({ command: '/nonexistent/picgo', config: '' }, coreRunner(modules), coreTempWriter(modules));
 		await expect(uploader.version()).rejects.toThrow();
 	});
@@ -193,7 +193,7 @@ describe('PATH of the user shell', () => {
 		process.env.SHELL = shell;
 		resetShellPathCache();
 		try {
-			const run = coreRunner({ childProcess, fs, os, path });
+			const run = coreRunner({ childProcess, fs, os, path, process });
 			const result = await run(picgo, []);
 			expect(result.code).toBe(0);
 			expect(result.stdout.trim()).toBe(path.join(nodeDir, 'node'));

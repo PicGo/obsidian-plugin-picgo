@@ -7,6 +7,7 @@ import { downloadDesktop, downloaded, imageSource } from '../images/network';
 import { safeFolder, type ImageOptions } from '../images/options';
 import { sha256Hex } from '../publish/hash';
 import { assetCacheKey } from '../publish/state';
+import { loadDns, loadHttp } from './node-modules';
 import type { providers } from './providers';
 import type { Session } from './session';
 
@@ -39,7 +40,7 @@ export async function uploadVaultImage(session: Session, services: Services, fil
 }
 
 export async function fetchImage(url: URL) {
-	if (Platform.isDesktop) return downloadDesktop(url, await import('dns/promises'), await import('https'));
+	if (Platform.isDesktop) return downloadDesktop(url, await loadDns(), (await loadHttp()).https);
 	// requestUrl follows redirects. On mobile, require CORS and never follow a redirect.
 	const response = await window.fetch(url, {
 		redirect: 'error',

@@ -83,7 +83,7 @@ export const en = {
 	'images.none': 'No eligible images found.',
 	'images.done': 'Images: {{done}} processed, {{failed}} failed, {{skipped}} skipped.',
 	'images.changed': 'The note changed. Links were not replaced. Check the uploaded files before retrying.',
-	'images.trash': 'Move unreferenced local attachments to trash?',
+	'images.trash': 'Delete unreferenced local attachments?',
 	'images.kept': 'Some images could not be transferred. Local files were kept.',
 	'images.continue': 'Continue',
 	'auto.heading': 'Image handling on this device',
@@ -208,7 +208,7 @@ export const en = {
 	'core.checkFailed': 'PicGo-Core check failed: {{reason}}',
 	'auto.mixedDesc': 'Also upload images when the clipboard contains both image files and text, such as copying from a browser or document.',
 	'auto.networkDesc': 'Download external https:// images and re-upload them to your image host when pasting or batch uploading (except excluded domains).',
-	'auto.trashDesc': 'After manually uploading local vault images, ask whether to move unreferenced original files to the vault trash.',
+	'auto.trashDesc': 'After manually uploading local vault images, ask whether to delete unreferenced original files, following the Deleted files setting in Obsidian.',
 	'link.docs': 'Docs',
 	'settings.cloudForAll': 'Image uploads and PicGo Pages use this account.',
 };
