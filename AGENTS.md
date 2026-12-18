@@ -10,6 +10,7 @@ Obsidian community plugin (TypeScript → `main.js` via esbuild). Plugin id `pic
 ## Rules
 
 - Commands: `pnpm build` (typecheck + bundle), `pnpm lint`, `pnpm test`. Run all three before reporting done.
+- Release: `pnpm release` on a clean `main` (`scripts/release.mjs` runs `@picgo/bump-version` without its changelog, commit and `v` tag, then syncs `manifest.json` and `versions.json`, commits `chore: release X` and tags `X`). The tag never has a `v` and must equal the version in all three files; `.github/workflows/release.yml` checks that with `scripts/package-release.mjs` and publishes on tag push. No Python.
 - Pure logic layer must not `import 'obsidian'` (the package has types only, no runtime code, so tests could not load it): `src/convert`, `src/api` (except `transport-obsidian.ts`), `src/auth`, `src/publish`, `src/i18n`, `src/env.ts`, `src/device.ts`, `src/constants.ts`. Obsidian glue lives in `src/obsidian/`, `src/main.ts`, `src/settings.ts` and `src/api/transport-obsidian.ts`.
 - Hub contract test: `PICGO_HUB_DIR=$HOME/Project/picgo-hub timeout 180 pnpm vitest run test/hub-contract.test.ts` runs the converted `test/fixtures/kitchen-sink.md` through the Hub's real URL media compiler (skipped when the variable is unset). Run it after any change to `src/convert`.
 - Keep `src/main.ts` to lifecycle only; feature logic lives in modules. Conversion and other logic that does not need Obsidian APIs stays pure and is unit-tested under `test/`.

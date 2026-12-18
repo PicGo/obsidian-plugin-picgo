@@ -107,11 +107,11 @@ PICGO_HUB_DIR=$HOME/Project/picgo-hub timeout 180 pnpm vitest run test/hub-contr
 
 ## 发布
 
-在干净的 `main` 分支上运行 `pnpm version X.Y.Z --tag-version-prefix=''`，将 `X.Y.Z` 替换为目标版本号。推送前检查版本提交（`package.json`、`manifest.json`、`versions.json`）及本地标签。先推送 `main`，再用同一版本号执行 `git push origin X.Y.Z`。
+在干净的 `main` 分支上运行 `pnpm release`（和 PicGo-Core 一样通过 `@picgo/bump-version` 选择版本；`-t minor`、`-t prerelease -a`、`--version 1.2.0`、`-y`、`-d`（演练）等参数会原样传过去）。它会同步 `package.json`、`manifest.json` 和 `versions.json`（版本 → `minAppVersion`）的版本号，提交 `chore: release X.Y.Z` 并创建附注标签 `X.Y.Z`。检查提交和标签后，先推送 `main`，再推送标签（`git push origin main`、`git push origin X.Y.Z`），也可以加 `--push` 一步完成。不生成 CHANGELOG 文件，更新日志由 GitHub 自动生成。
 
 **推送新标签 `X.Y.Z` 即自动发布**，标签不带 `v` 前缀，且必须与 `manifest.json` 的版本完全一致。测试、构建和 ZIP 校验通过后，GitHub 自动生成更新日志并发布 `picgo-<版本号>.zip`，同时为 Obsidian 和 BRAT 提供独立的 `main.js`、`manifest.json` 和可选的 `styles.css`。不需要手动确认草稿。修正已发布版本时请使用新版本号。
 
-发布 Alpha 版时，版本号与标签都使用 `X.Y.Z-alpha`。GitHub 会将其标记为预发布版，不替代最新稳定版。
+预发布版使用 `X.Y.Z-alpha` 或 `X.Y.Z-beta`，可以带序号（`X.Y.Z-alpha.1`）。GitHub 会将其标记为预发布版，不替代最新稳定版。打包步骤（`scripts/package-release.mjs`）会拒绝与三个版本文件不一致的标签。
 
 ## 许可证
 

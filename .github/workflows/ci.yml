@@ -1,8 +1,9 @@
 name: CI
 
 on:
+    # Pull requests are checked by pull_request; pushes only for main, so a PR branch is not checked twice.
     push:
-        branches: ['**']
+        branches: ['main']
     pull_request:
         branches: ['**']
 
@@ -16,7 +17,6 @@ jobs:
 
         steps:
             - uses: actions/checkout@v6
-            - run: python3 -B scripts/test_release.py
             - uses: pnpm/action-setup@v4
             - name: Use Node.js ${{ matrix.node-version }}
               uses: actions/setup-node@v6

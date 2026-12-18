@@ -107,11 +107,11 @@ For a manual test build, copy `main.js` and `manifest.json` to `<Vault>/.obsidia
 
 ## Release
 
-On a clean `main`, run `pnpm version X.Y.Z --tag-version-prefix=''` with the desired version. Check the version commit (`package.json`, `manifest.json`, and `versions.json`) and the local tag before pushing. Push `main` first, then run `git push origin X.Y.Z` with the same version.
+On a clean `main`, run `pnpm release` (the same version prompt as PicGo-Core, through `@picgo/bump-version`; options such as `-t minor`, `-t prerelease -a`, `--version 1.2.0`, `-y` and `-d` for a dry run are passed on). It sets the version in `package.json`, `manifest.json` and `versions.json` (version → `minAppVersion`), commits `chore: release X.Y.Z` and creates the annotated tag `X.Y.Z`. Check the commit and the tag, then push `main` first and the tag second (`git push origin main`, `git push origin X.Y.Z`), or add `--push` to do both. No changelog file is written; GitHub generates the release notes.
 
 **Pushing a new `X.Y.Z` tag publishes automatically.** The tag must match `manifest.json` exactly, with no `v` prefix. After tests, build and ZIP verification, GitHub publishes generated release notes, `picgo-<version>.zip`, and separate `main.js`, `manifest.json` and optional `styles.css` assets for Obsidian and BRAT. No draft approval is needed. Use a new version for corrections.
 
-For an alpha, use `X.Y.Z-alpha` throughout. GitHub marks it as a pre-release, not the latest stable release.
+Pre-releases use `X.Y.Z-alpha` or `X.Y.Z-beta`, optionally numbered (`X.Y.Z-alpha.1`). GitHub marks them as pre-releases, not the latest stable release. The packaging step (`scripts/package-release.mjs`) refuses a tag that does not match all three version files.
 
 ## License
 
