@@ -173,7 +173,7 @@ export const en = {
 	'settings.cloudForPagesApp': 'PicGo Pages are published through the PicGo app when it is signed in to PicGo Cloud, otherwise through this account.',
 	'settings.cloudForPages': 'Publishing to PicGo Pages needs this account. Images in them are uploaded with PicGo-Core.',
 	'settings.advanced': 'Advanced',
-	'images.uploading': 'Uploading',
+	'images.uploading': 'PicGo Uploading',
 	'images.progress': 'Uploading images ({{current}}/{{total}})…',
 	'images.failed': 'Upload failed. The image was saved in the vault instead.',
 	'images.downloadProgress': 'Downloading images ({{current}}/{{total}})…',

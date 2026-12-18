@@ -82,7 +82,7 @@ describe('placeholders filled out of order', () => {
 	it('puts A, B and C back at their own places when they finish C, A, B, while the user keeps typing', async () => {
 		const doc = new FakeEditor('Intro.\n\nMiddle.\n\nEnd.', 6);
 		const editor = doc.asEditor();
-		const [a, b, c] = ['aaaaaaaa', 'bbbbbbbb', 'cccccccc'].map((id) => uploadingText('Uploading', id));
+		const [a, b, c] = ['aaaaaaaa', 'bbbbbbbb', 'cccccccc'].map((id) => uploadingText('PicGo Uploading', id));
 
 		// A: pasted after "Intro."; B: pasted after "Middle." with a caption; C: dropped after "End." elsewhere.
 		insertText(editor, `\n${a!}`);
@@ -115,7 +115,7 @@ describe('placeholders filled out of order', () => {
 	it('keeps the order of several images from one paste, whatever order they finish in', () => {
 		const doc = new FakeEditor('Before\nAfter', 6);
 		const editor = doc.asEditor();
-		const ids = ['11111111', '22222222', '33333333'].map((id) => uploadingText('Uploading', id));
+		const ids = ['11111111', '22222222', '33333333'].map((id) => uploadingText('PicGo Uploading', id));
 		insertText(editor, `\n${pendingInsertion('', ids)}`);
 		const cursor = doc.cursor;
 		for (const index of [2, 0, 1]) expect(replaceInEditor(editor, ids[index]!, link(`img${index}`))).toBe(true);
@@ -124,7 +124,7 @@ describe('placeholders filled out of order', () => {
 	});
 
 	it('leaves the cursor where it is when it sits before, inside a selection around, or after a placeholder', () => {
-		const p = uploadingText('Uploading', 'pppppppp');
+		const p = uploadingText('PicGo Uploading', 'pppppppp');
 		const doc = new FakeEditor(`ab ${p} cd`, 1);
 		doc.selections = [
 			{ anchor: 1, head: 1 },
@@ -142,7 +142,7 @@ describe('placeholders filled out of order', () => {
 
 	it('reports a placeholder the user deleted instead of writing elsewhere', () => {
 		const doc = new FakeEditor('nothing here');
-		expect(replaceInEditor(doc.asEditor(), uploadingText('Uploading', 'gone0000'), 'IMG')).toBe(false);
+		expect(replaceInEditor(doc.asEditor(), uploadingText('PicGo Uploading', 'gone0000'), 'IMG')).toBe(false);
 		expect(doc.value).toBe('nothing here');
 	});
 });

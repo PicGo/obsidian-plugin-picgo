@@ -174,7 +174,7 @@ export const zh = {
 	'settings.cloudForPagesApp': '发布到 PicGo Pages 时优先通过已登录 PicGo Cloud 的 PicGo 桌面端，否则使用这里的账号。',
 	'settings.cloudForPages': '发布到 PicGo Pages 需要这里的账号，其中的图片用 PicGo-Core 上传。',
 	'settings.advanced': '高级',
-	'images.uploading': '上传中',
+	'images.uploading': 'PicGo 上传中',
 	'images.progress': '正在上传图片（{{current}}/{{total}}）…',
 	'images.failed': '上传失败，图片已改为保存在库内。',
 	'images.downloadProgress': '正在下载图片（{{current}}/{{total}}）…',

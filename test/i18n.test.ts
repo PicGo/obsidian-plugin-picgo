@@ -87,4 +87,11 @@ describe('i18n', () => {
 		expect(t('auto.trash')).toBe('Clean up local images after upload');
 		expect(t('auto.trashDesc')).toBe('After manually uploading local vault images, ask whether to move unreferenced original files to the vault trash.');
 	});
+
+	it('brands the uploading placeholder with PicGo', () => {
+		setLocale('zh');
+		expect(t('images.uploading')).toBe('PicGo 上传中');
+		setLocale('en');
+		expect(t('images.uploading')).toBe('PicGo Uploading');
+	});
 });

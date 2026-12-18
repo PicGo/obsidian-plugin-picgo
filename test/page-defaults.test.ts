@@ -95,6 +95,8 @@ describe('upload placeholders', () => {
 		const a = uploadingText('Uploading', 'aaaa');
 		const b = uploadingText('Up[lo]ading', 'bbbb');
 		expect(b).toBe('![Uploading… bbbb]()');
+		expect(uploadingText('PicGo Uploading', 'cccccccc')).toBe('![PicGo Uploading… cccccccc]()');
+		expect(uploadingText('PicGo 上传中', 'cccccccc')).toBe('![PicGo 上传中… cccccccc]()');
 		const inserted = pendingInsertion('caption', [a, b]);
 		expect(inserted).toBe(`caption\n${a}\n${b}`);
 		expect(imageRefs(inserted).map((r) => r.target)).toEqual(['', '']);
