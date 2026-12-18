@@ -17,7 +17,7 @@
 
 插件还没有上架社区目录，目前有两种安装方式：
 
-- **BRAT**：安装 [BRAT](https://github.com/TfTHacker/obsidian42-brat) 插件，选择 **Add beta plugin**，填入 `PicGo/obsidian-plugin-picgo`。仓库目前是私有的，需要有访问权限。
+- **BRAT**：安装 [BRAT](https://github.com/TfTHacker/obsidian42-brat) 插件，选择 **Add beta plugin**，填入 `PicGo/obsidian-plugin-picgo`。
 - **手动安装**：从 [Releases](https://github.com/PicGo/obsidian-plugin-picgo/releases) 下载 `picgo-<版本号>.zip`，不要下载 GitHub 自动生成的 **Source code (zip)**。解压到 `<Vault>/.obsidian/plugins/`，确认文件路径是 `plugins/picgo/main.js`，没有多套一层 `picgo/`。重启 Obsidian，在 **设置 → 第三方插件** 中启用 **PicGo**。
 
 手动更新时，先停用 PicGo，用新 ZIP 里的插件文件覆盖旧文件，再重新启用。请保留 `data.json` 和 `picgo/` 下的其他本地文件。
