@@ -2,7 +2,7 @@
 
 English | [简体中文](README.zh-CN.md)
 
-Manage images in Obsidian with PicGo and publish notes as web pages with [PicGo Cloud](https://cloud.picgo.app).
+Manage images in Obsidian with PicGo and publish notes to [PicGo Pages](https://docs.picgo.app/cloud/pages) on [PicGo Cloud](https://cloud.picgo.app).
 
 > Status: early development. Not available in the Obsidian community plugin directory yet.
 
@@ -10,8 +10,8 @@ Manage images in Obsidian with PicGo and publish notes as web pages with [PicGo 
 
 - Converts the current note (embeds, callouts, wikilinks) into Markdown that PicGo Cloud can render.
 - Shows which files need uploading before you confirm. Once uploaded to PicGo Cloud, anyone with the file link can open them.
-- Publishes the page and copies its link.
-- Lets you update or withdraw the page later from the same note.
+- Publishes the note to PicGo Pages and copies its link.
+- Lets you update it or withdraw it from PicGo Pages later from the same note.
 
 ## Install
 
@@ -27,7 +27,7 @@ To update manually, disable PicGo, replace the plugin files with the files from 
 Choose **Upload images with** in the plugin settings. Each device keeps its own choice, and signing in or out never changes it.
 
 - **PicGo Cloud account** (default): images go to your PicGo Cloud album and pages are published with the account you sign in to in the plugin.
-- **PicGo app**: images go to the image host configured in the PicGo desktop app. Start PicGo with its server enabled and set the **PicGo server upload route** (default `http://127.0.0.1:36677/upload`). Add `?uploader=…&configName=…` (or `configId`) to use an image host other than PicGo's default. Only addresses on this computer are accepted, unless remote server mode is on. Set the optional server secret and use **Check connection**. Pages are published through PicGo 3.1+ when it is signed in to PicGo Cloud, otherwise through the plugin account. If the app is not running, image uploads stop with a message instead of going elsewhere; a page can still be published with the plugin account, and the confirmation shows where its files go.
+- **PicGo app**: images go to the image host configured in the PicGo desktop app. Start PicGo with its server enabled and set the **PicGo server upload route** (default `http://127.0.0.1:36677/upload`; see [Server upload options](https://docs.picgo.app/gui/guide/advance#server-upload-options)). Add `?uploader=…&configName=…` (or `configId`) to use an image host other than PicGo's default. Only addresses on this computer are accepted, unless remote server mode is on. Set the optional server secret and use **Check connection**. Pages are published through PicGo 3.1+ when it is signed in to PicGo Cloud, otherwise through the plugin account. If the app is not running, image uploads stop with a message instead of going elsewhere; a page can still be published with the plugin account, and the confirmation shows where its files go.
 - **Remote server mode** (part of **PicGo app**; on mobile, the method is called **Remote PicGo server**): when the PicGo server runs on another computer, enter its upload route, `http://` or `https://`, with the same query parameters. Images are sent to it as multipart form data (the `files` field PicGo's server reads), with the separate remote server secret in `X-PicGo-Secret`. The plugin sends that server nothing else: no heartbeat, no connection check and no page request, so pages are published with the plugin account. Over `http://` images and the secret travel unencrypted, and the settings say so; use `https://` outside your own network. On desktop redirects are never followed; on mobile Obsidian's request API follows them, so enter the final address.
 - **PicGo-Core**: images are uploaded by the `picgo` command line with its configuration file (`picgo upload --format json`; versions before 3.0 are read from their normal output). Enter the full path of `picgo` if Obsidian cannot find it. Pages are published with the plugin account.
 
@@ -39,13 +39,13 @@ When something needs the PicGo Cloud account and you are not signed in (publishi
 
 Run these from the command palette; they apply to the current note.
 
-- **Publish current note**: convert, upload files, publish and copy the link.
-- **Copy page link**
-- **Open page in browser**
-- **Edit in portal**: open the page in the PicGo Cloud editor.
-- **Withdraw publication**: take the page offline; the note and its link are kept.
+- **Publish current note to PicGo Pages**: convert, upload files, publish and copy the link.
+- **Copy PicGo Pages link**
+- **Open PicGo Pages in browser**
+- **Edit in PicGo Cloud**: open it in the PicGo Cloud editor.
+- **Withdraw from PicGo Pages**: take it offline; the note and its link are kept.
 
-**Publish to PicGo** is also in the file menu (right-click a note in the file explorer) and in the editor menu.
+**Publish to PicGo Pages** is also in the file menu (right-click a note in the file explorer) and in the editor menu.
 
 ### Images
 

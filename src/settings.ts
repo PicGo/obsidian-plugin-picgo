@@ -3,7 +3,7 @@ import { defaultDeviceName } from './device';
 import { imageSettings } from './obsidian/image-settings';
 import { getEnvironment } from './env';
 import { t } from './i18n';
-import { openExternal } from './obsidian/notices';
+import { docsDescription, openExternal } from './obsidian/notices';
 import type { Session } from './obsidian/session';
 import { otherModesAvailable, remoteMode, uploadMode } from './obsidian/providers';
 import { appSettings, coreSettingsUi } from './obsidian/upload-settings';
@@ -44,8 +44,15 @@ export class PicGoSettingTab extends PluginSettingTab {
 		}
 
 		const cloud = new Setting(containerEl).setName(t('settings.cloudHeading')).setHeading();
-		if (mode === 'core') cloud.setDesc(t('settings.cloudForPages'));
-		else if (mode === 'app') cloud.setDesc(t(remoteMode(this.session) ? 'settings.cloudForPagesRemote' : 'settings.cloudForPagesApp'));
+		const cloudDesc =
+			mode === 'core'
+				? 'settings.cloudForPages'
+				: mode === 'app'
+					? remoteMode(this.session)
+						? 'settings.cloudForPagesRemote'
+						: 'settings.cloudForPagesApp'
+					: 'settings.cloudForAll';
+		cloud.setDesc(docsDescription(t(cloudDesc), 'pages', 'PicGo Pages'));
 		this.accountSettings(containerEl);
 
 		imageSettings(containerEl, this.app);
@@ -66,7 +73,7 @@ export class PicGoSettingTab extends PluginSettingTab {
 
 		new Setting(containerEl)
 			.setName(t('settings.clearUploadCache'))
-			.setDesc(t('settings.clearUploadCacheDesc'))
+			.setDesc(docsDescription(t('settings.clearUploadCacheDesc'), 'pages', 'PicGo Pages'))
 			.addButton((button) =>
 				button
 					.setButtonText(t('settings.clearUploadCacheButton'))

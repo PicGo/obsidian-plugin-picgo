@@ -15,7 +15,7 @@ import {
 	parseRemoteRoute,
 	parseUploadRoute,
 } from '../upload-mode';
-import { showNotice } from './notices';
+import { docsDescription, showNotice } from './notices';
 import {
 	coreSettings,
 	coreUploader,
@@ -66,7 +66,7 @@ export function appSettings(el: HTMLElement, session: Session, refresh: () => vo
 	}
 	new Setting(el)
 		.setName(t('route.route'))
-		.setDesc(t('route.routeDesc'))
+		.setDesc(docsDescription(t('route.routeDesc'), 'serverUpload'))
 		.addText((text) => {
 			text.setPlaceholder(DEFAULT_UPLOAD_ROUTE).setValue(localRoute(session).href);
 			text.inputEl.onchange = () => {
@@ -118,7 +118,7 @@ function remoteSettings(el: HTMLElement, session: Session): void {
 	const route = new Setting(el).setName(t('remote.route'));
 	const describe = () => {
 		const current = uploadRoute(session);
-		route.setDesc(current && insecureRemote(current) ? t('remote.insecure') : t('remote.routeDesc'));
+		route.setDesc(current && insecureRemote(current) ? t('remote.insecure') : docsDescription(t('remote.routeDesc'), 'serverUpload'));
 	};
 	describe();
 	route.addText((text) => {

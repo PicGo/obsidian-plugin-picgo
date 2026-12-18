@@ -94,7 +94,7 @@ describe('describeDegradations', () => {
 	it('lists only kinds that occurred, in English or Chinese', () => {
 		expect(describeDegradations({ math: 2, highlight: 0 })).toEqual(['Math formulas appear as code: 2']);
 		setLocale('zh');
-		expect(describeDegradations({ unpublishedLink: 1 }, ['PicGo'])).toEqual(['页面内链接的其他笔记不会一并发布，将显示为纯文本：[[PicGo]]']);
+		expect(describeDegradations({ unpublishedLink: 1 }, ['PicGo'])).toEqual(['当前笔记里链接的其他笔记不会一并发布到 PicGo Pages，将显示为纯文本：[[PicGo]]']);
 		expect(describeDegradations({})).toEqual([]);
 	});
 
@@ -105,15 +105,15 @@ describe('describeDegradations', () => {
 
 	it('names the linked notes, at most five, then how many more', () => {
 		expect(describeDegradations({ unpublishedLink: 2 }, ['PicGo', 'Notes/Plan'])).toEqual([
-			'Linked notes are not published with this page and will appear as plain text: [[PicGo]], [[Notes/Plan]]',
+			'Other notes linked from this note are not published to PicGo Pages with it and will appear as plain text: [[PicGo]], [[Notes/Plan]]',
 		]);
 		const names = ['A', 'B', 'C', 'D', 'E', 'F', 'G'];
 		expect(describeDegradations({ unpublishedLink: 7 }, names)).toEqual([
-			'Linked notes are not published with this page and will appear as plain text: [[A]], [[B]], [[C]], [[D]], [[E]] and 2 more',
+			'Other notes linked from this note are not published to PicGo Pages with it and will appear as plain text: [[A]], [[B]], [[C]], [[D]], [[E]] and 2 more',
 		]);
 		setLocale('zh');
 		expect(describeDegradations({ unpublishedLink: 7 }, names)).toEqual([
-			'页面内链接的其他笔记不会一并发布，将显示为纯文本：[[A]]、[[B]]、[[C]]、[[D]]、[[E]]…（共 7 篇）',
+			'当前笔记里链接的其他笔记不会一并发布到 PicGo Pages，将显示为纯文本：[[A]]、[[B]]、[[C]]、[[D]]、[[E]]…（共 7 篇）',
 		]);
 	});
 });
@@ -136,7 +136,7 @@ describe('toUserError', () => {
 	it('maps hub error help links onto the portal', () => {
 		const error = new HubError('http', 409, 'PAGE_COUNT_LIMIT', 'limit', { total: 5, limit: 5 });
 		const result = toUserError(error, portal);
-		expect(result.message).toBe('Page limit reached (5/5).');
+		expect(result.message).toBe('PicGo Pages limit reached (5/5).');
 		expect(result.links.map((link) => link.url)).toEqual([`${portal}/pricing`, `${portal}/pages`]);
 	});
 

@@ -4,10 +4,17 @@ import { zh } from './zh';
 export type MessageKey = keyof typeof en;
 
 let messages: Record<MessageKey, string> = en;
+let locale: 'zh' | 'en' = 'en';
 
 /** Uses Chinese when the language starts with `zh`, English otherwise. */
 export function setLocale(language: string): void {
-	messages = language.toLowerCase().startsWith('zh') ? zh : en;
+	locale = language.toLowerCase().startsWith('zh') ? 'zh' : 'en';
+	messages = locale === 'zh' ? zh : en;
+}
+
+/** The language of the messages in use; documentation links follow it. */
+export function currentLocale(): 'zh' | 'en' {
+	return locale;
 }
 
 /** Looks up a message and fills `{{name}}` placeholders. Unknown placeholders stay as they are. */

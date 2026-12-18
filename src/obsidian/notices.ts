@@ -1,5 +1,7 @@
 import { Notice, Platform } from 'obsidian';
 import { openInBrowser } from '../external-link';
+import { docsUrl, linkParts, type DocsPage } from '../docs-links';
+import { currentLocale } from '../i18n';
 import { t, type MessageKey } from '../i18n';
 import { describeUnknownError, isKnownError, toUserError, type UserLink } from '../publish/user-error';
 
@@ -15,6 +17,24 @@ export function openExternal(url: string): void {
 			return shell;
 		},
 		windowOpen: (target) => window.open(target, '_blank'),
+	});
+}
+
+/**
+ * A setting description with a link to the PicGo documentation in the plugin's language, opened in the system
+ * browser. `phrase` (e.g. `PicGo Pages`) becomes the link when the text contains it; otherwise a Docs link follows.
+ */
+export function docsDescription(text: string, page: DocsPage, phrase: string | null = null): DocumentFragment {
+	const url = docsUrl(page, currentLocale());
+	const { before, link, after } = linkParts(text, phrase, t('link.docs'));
+	return createFragment((fragment) => {
+		fragment.appendText(before);
+		const anchor = fragment.createEl('a', { text: link, href: url });
+		anchor.addEventListener('click', (event) => {
+			event.preventDefault();
+			openExternal(url);
+		});
+		fragment.appendText(after);
 	});
 }
 
