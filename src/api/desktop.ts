@@ -1,7 +1,7 @@
-import type { IncomingMessage } from 'http';
+import type { NodeHttp, NodeIncomingMessage } from './node';
 import type { Transport } from './transport';
 
-export async function readLimited(stream: IncomingMessage, limit: number): Promise<ArrayBuffer> {
+export async function readLimited(stream: AsyncIterable<unknown>, limit: number): Promise<ArrayBuffer> {
 	const chunks: Uint8Array[] = [];
 	let length = 0;
 	for await (const chunk of stream) {
@@ -18,8 +18,6 @@ export async function readLimited(stream: IncomingMessage, limit: number): Promi
 	return data.buffer;
 }
 
-type NodeHttp = typeof import('http');
-
 function nodeRequest(http: NodeHttp, target: URL, timeout: number, request: Parameters<Transport>[0]) {
 	const { method, headers, contentType, body } = request;
 	const signal = AbortSignal.timeout(timeout);
@@ -33,7 +31,7 @@ function nodeRequest(http: NodeHttp, target: URL, timeout: number, request: Para
 				agent: false,
 				headers: contentType ? { ...headers, 'Content-Type': contentType } : headers,
 			},
-			(res) => {
+			(res: NodeIncomingMessage) => {
 				void readLimited(res, 4 * 1024 * 1024).then((bytes) => {
 					const text = new TextDecoder().decode(bytes);
 					let json: unknown = null;
@@ -64,11 +62,11 @@ export const desktopTransport =
 
 /** A PicGo server on another computer, over `http:` or `https:`, still without following redirects. */
 export const remoteDesktopTransport =
-	(http: NodeHttp, https: typeof import('https')): Transport =>
+	(http: NodeHttp, https: NodeHttp): Transport =>
 	async (request) => {
 		const target = new URL(request.url);
 		if ((target.protocol !== 'http:' && target.protocol !== 'https:') || target.username || target.password) {
 			throw new Error('Not a server address');
 		}
-		return nodeRequest(target.protocol === 'https:' ? (https as unknown as NodeHttp) : http, target, 120000, request);
+		return nodeRequest(target.protocol === 'https:' ? https : http, target, 120000, request);
 	};

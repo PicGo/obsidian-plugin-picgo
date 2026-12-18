@@ -79,13 +79,13 @@ describe('i18n', () => {
 		setLocale('zh');
 		expect(t('auto.network')).toBe('是否自动转存网络图片');
 		expect(t('auto.trash')).toBe('上传后清理本地原图');
-		expect(t('auto.trashDesc')).toBe('手动上传库内本地图片成功后，弹窗询问是否将不再被引用的原图移至回收站。');
+		expect(t('auto.trashDesc')).toBe('手动上传库内本地图片成功后，弹窗询问是否删除不再被引用的原图，按 Obsidian「已删除的文件」设置处理。');
 		expect(t('auto.mixedDesc')).toContain('剪贴板同时包含图片和文字');
 		setLocale('en');
 		expect(t('auto.mixed')).toBe('Upload images in mixed pastes');
 		expect(t('auto.network')).toBe('Automatically re-upload remote images');
 		expect(t('auto.trash')).toBe('Clean up local images after upload');
-		expect(t('auto.trashDesc')).toBe('After manually uploading local vault images, ask whether to move unreferenced original files to the vault trash.');
+		expect(t('auto.trashDesc')).toBe('After manually uploading local vault images, ask whether to delete unreferenced original files, following the Deleted files setting in Obsidian.');
 	});
 
 	it('brands the uploading placeholder with PicGo', () => {

@@ -1,10 +1,13 @@
 import type { CommandRunner, TempWriter } from './core';
+import type { NodeChildProcess, NodeFs, NodeOs, NodePath, NodeProcess } from './node';
 
+/** Node modules PicGo-Core needs, injected after `Platform.isDesktop` is checked. */
 interface NodeModules {
-	childProcess: typeof import('child_process');
-	fs: typeof import('fs/promises');
-	os: typeof import('os');
-	path: typeof import('path');
+	childProcess: NodeChildProcess;
+	fs: NodeFs;
+	os: NodeOs;
+	path: NodePath;
+	process: NodeProcess;
 }
 
 const TIMEOUT_MS = 120000;
@@ -107,8 +110,8 @@ export function resetShellPathCache(): void {
 	shellPathOnce = null;
 }
 
-function cachedShellPath(childProcess: NodeModules['childProcess']): Promise<string | null> {
-	shellPathOnce ??= readShellPath(process.platform, process.env.SHELL, (shell, args, timeout) =>
+function cachedShellPath({ childProcess, process: nodeProcess }: NodeModules): Promise<string | null> {
+	shellPathOnce ??= readShellPath(nodeProcess.platform, nodeProcess.env.SHELL, (shell, args, timeout) =>
 		new Promise((resolve, reject) => {
 			const child = childProcess.execFile(
 				shell,
@@ -129,13 +132,14 @@ export function windowsArg(arg: string): string {
 	return /[\s&|<>^()]/.test(arg) ? `"${arg}"` : arg;
 }
 
-export function coreRunner({ childProcess, os, path }: NodeModules): CommandRunner {
-	const windows = process.platform === 'win32';
+export function coreRunner(modules: NodeModules): CommandRunner {
+	const { childProcess, os, path, process: nodeProcess } = modules;
+	const windows = nodeProcess.platform === 'win32';
 	return async (command, args) => {
-		const shellPath = windows ? null : await cachedShellPath(childProcess);
-		const PATH = commandPath(command, process.env.PATH ?? '', process.platform, os.homedir(), (p) => path.dirname(p), shellPath);
+		const shellPath = windows ? null : await cachedShellPath(modules);
+		const PATH = commandPath(command, nodeProcess.env.PATH ?? '', nodeProcess.platform, os.homedir(), (p) => path.dirname(p), shellPath);
 		return new Promise((resolve, reject) => {
-			const env = { ...process.env, PATH };
+			const env = { ...nodeProcess.env, PATH };
 			// npm installs `picgo.cmd` on Windows, which Node can only start through the shell.
 			const file = windows ? windowsArg(command) : command;
 			const argv = windows ? args.map(windowsArg) : args;

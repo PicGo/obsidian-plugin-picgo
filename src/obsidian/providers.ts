@@ -1,7 +1,7 @@
 import { Platform } from 'obsidian';
 import { desktopTransport, remoteDesktopTransport } from '../api/desktop';
 import { CoreError, CoreUploader } from '../api/core';
-import { coreRunner, coreTempWriter, type NodeModules } from '../api/core-desktop';
+import { coreRunner, coreTempWriter } from '../api/core-desktop';
 import { LocalServer, selectRoutes, type Routes, type UploadFile } from '../api/local';
 import { uploadPublicFile } from '../api/uploads';
 import { obsidianTransport } from '../api/transport-obsidian';
@@ -21,6 +21,7 @@ import {
 	type UploadMode,
 	type UploadRoute,
 } from '../upload-mode';
+import { loadCoreModules, loadHttp } from './node-modules';
 import type { Session } from './session';
 
 export const secretId = (port: number) => `picgo-server-${port}`;
@@ -78,25 +79,22 @@ export async function localServer(session: Session): Promise<LocalServer | null>
 	if (route.remote) {
 		const secret = session.app.secretStorage.getSecret(REMOTE_SECRET_ID) ?? '';
 		if (Platform.isDesktop) {
-			return new LocalServer(route, secret, remoteDesktopTransport(await import('http'), await import('https')));
+			const { http, https } = await loadHttp();
+			return new LocalServer(route, secret, remoteDesktopTransport(http, https));
 		}
 		return new LocalServer(route, secret, obsidianTransport);
 	}
 	if (Platform.isDesktop) {
 		const secret = session.app.secretStorage.getSecret(secretId(route.port)) ?? '';
-		return new LocalServer(route, secret, desktopTransport(await import('http')));
+		const { http } = await loadHttp();
+		return new LocalServer(route, secret, desktopTransport(http));
 	}
 	return null;
 }
 
 export async function coreUploader(session: Session): Promise<CoreUploader> {
 	if (Platform.isDesktop) {
-		const modules: NodeModules = {
-			childProcess: await import('child_process'),
-			fs: await import('fs/promises'),
-			os: await import('os'),
-			path: await import('path'),
-		};
+		const modules = await loadCoreModules();
 		return new CoreUploader(coreSettings(session), coreRunner(modules), coreTempWriter(modules));
 	}
 	throw new Error('PicGo-Core needs desktop Obsidian');
