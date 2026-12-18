@@ -5,7 +5,9 @@ import * as vm from 'node:vm';
 import { build } from 'esbuild';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { TOKEN_SECRET_ID } from '../src/constants';
-import { LS_REMOTE_ROUTE, LS_UPLOAD_MODE } from '../src/upload-mode';
+import { t } from '../src/i18n';
+import { OPTIONS_KEY } from '../src/images/options';
+import { LS_CORE_COMMAND, LS_REMOTE, LS_REMOTE_ROUTE, LS_UPLOAD_MODE } from '../src/upload-mode';
 
 /**
  * Loads the bundled plugin the way mobile Obsidian does: `require` gives only `obsidian`, with
@@ -50,6 +52,24 @@ interface Scenario {
 	secrets?: Record<string, string>;
 }
 
+/** The declarative settings of a tab, as `getSettingDefinitions()` returns them (Obsidian 1.13+). */
+interface Definition {
+	type?: string;
+	name?: string;
+	heading?: string;
+	items?: Definition[];
+	visible?: boolean | (() => boolean);
+	control?: { type: string; key: string; defaultValue?: unknown; options?: Record<string, string>; validate?: (value: never) => unknown };
+	render?: (setting: unknown, group: unknown) => unknown;
+	action?: (el: unknown, index: number) => unknown;
+}
+
+interface Tab {
+	getSettingDefinitions(): Definition[];
+	getControlValue(key: string): unknown;
+	setControlValue(key: string, value: unknown): unknown;
+}
+
 interface Harness {
 	required: string[];
 	requests: string[];
@@ -57,7 +77,9 @@ interface Harness {
 	callbacks: Array<() => unknown>;
 	events: Array<(...args: unknown[]) => unknown>;
 	commands: Array<Record<string, unknown>>;
-	tabs: Array<{ display(): void }>;
+	tabs: Tab[];
+	/** How often a tab asked Obsidian to rebuild its definitions. */
+	updates: number;
 }
 
 /** Runs what is handed to `add*` builders at once and keeps `on*` handlers to run later. */
@@ -106,15 +128,20 @@ function fakeObsidian(harness: Harness, scenario: Scenario) {
 			harness.commands.push(command);
 			return command;
 		}
-		addSettingTab(tab: { display(): void }) {
+		addSettingTab(tab: Tab) {
 			harness.tabs.push(tab);
 		}
 	}
+	/** Obsidian 1.13+: renders `getSettingDefinitions()`; `update()` and `refreshDomState()` re-render. */
 	class PluginSettingTab extends Base {
 		containerEl = anything('containerEl', onCall);
 		constructor(readonly app: unknown) {
 			super();
 		}
+		update() {
+			harness.updates++;
+		}
+		refreshDomState() {}
 	}
 	/** Opening a dialog renders it at once; its buttons are clicked later like any other control. */
 	class Modal extends Base {
@@ -181,6 +208,8 @@ function fakeApp(harness: Harness, scenario: Scenario, obsidian: Record<string, 
 	return {
 		note,
 		image,
+		storage,
+		secrets,
 		app: anything('app', (path, args) => {
 			const last = path.split('.').pop();
 			switch (last) {
@@ -250,7 +279,7 @@ async function attempt(run: () => unknown) {
 }
 
 async function load(scenario: Scenario) {
-	const harness: Harness = { required: [], requests: [], opened: [], callbacks: [], events: [], commands: [], tabs: [] };
+	const harness: Harness = { required: [], requests: [], opened: [], callbacks: [], events: [], commands: [], tabs: [], updates: 0 };
 	const obsidian = fakeObsidian(harness, scenario);
 	const require = (name: string) => {
 		harness.required.push(name);
@@ -306,11 +335,11 @@ async function load(scenario: Scenario) {
 		queueMicrotask,
 	});
 	vm.runInContext(code, context, { filename: 'main.js' });
-	const { app, note, image } = fakeApp(harness, scenario, obsidian);
+	const { app, note, image, storage, secrets } = fakeApp(harness, scenario, obsidian);
 	const PicGoPlugin = module.exports.default as new (app: unknown, manifest: unknown) => { onload(): Promise<void> };
 	const plugin = new PicGoPlugin(app, { id: 'picgo', version: '0.0.0', dir: '.obsidian/plugins/picgo' });
 	await plugin.onload();
-	return { harness, note, image };
+	return { harness, note, image, storage, secrets };
 }
 
 /** Clicks what the last step showed (newest first: a dialog's main button is added last, after Cancel). */
@@ -320,6 +349,27 @@ async function drain(harness: Harness) {
 		for (const run of harness.callbacks.splice(0).reverse()) await attempt(run);
 		await settle();
 	}
+}
+
+/**
+ * Renders every definition of the tab the way Obsidian does, hidden ones too so every row runs: `render` rows get a
+ * setting, `action` rows are clicked, and each `control` is read and written back through the tab.
+ */
+async function renderTab(harness: Harness, tab: Tab) {
+	const onCall = controls(harness);
+	const walk = async (items: Definition[]) => {
+		for (const item of items) {
+			if (typeof item.visible === 'function') item.visible();
+			if (item.items) await walk(item.items);
+			if (item.render) await attempt(() => item.render!(anything('setting', onCall), anything('group', onCall)));
+			if (item.action) await attempt(() => item.action!(anything('settingEl', onCall), 0));
+			if (item.control) {
+				const { key, defaultValue } = item.control;
+				await attempt(() => tab.setControlValue(key, tab.getControlValue(key) ?? defaultValue));
+			}
+		}
+	};
+	await walk(tab.getSettingDefinitions());
 }
 
 /**
@@ -342,7 +392,7 @@ async function exercise(scenario: Scenario) {
 		await attempt(() => handler(anything('menu', controls(harness)), image, 'file-menu'));
 		await drain(harness);
 	}
-	harness.tabs[0]!.display();
+	await renderTab(harness, harness.tabs[0]!);
 	await drain(harness);
 	return harness;
 }
@@ -387,6 +437,102 @@ describe('mobile Obsidian', () => {
 	it('is a real check: the same run on desktop loads Electron and Node', async () => {
 		const harness = await exercise({ desktop: true, storage: remote, secrets: signedIn });
 		expect(nodeOnly(harness.required)).toEqual(expect.arrayContaining(['electron', 'http']));
+	});
+});
+
+/** Obsidian 1.13+ renders the tab from `getSettingDefinitions()` and stores controls through the tab. */
+describe('declarative settings tab', () => {
+	const tabOf = async (scenario: Scenario) => {
+		const loaded = await load(scenario);
+		return { ...loaded, tab: loaded.harness.tabs[0]! };
+	};
+	const rows = (items: Definition[], group = ''): Array<{ group: string; def: Definition }> =>
+		items.flatMap((def) => (def.items ? rows(def.items, def.heading ?? '') : [{ group, def }]));
+	const shown = (tab: Tab) =>
+		rows(tab.getSettingDefinitions())
+			.filter(({ def }) => (typeof def.visible === 'function' ? def.visible() : def.visible !== false))
+			.map(({ def }) => def.control?.key ?? def.name);
+	const control = (tab: Tab, key: string) => rows(tab.getSettingDefinitions()).find(({ def }) => def.control?.key === key)!.def.control!;
+
+	it('keys every row by its control or name, since Obsidian 1.13 does not read ids', async () => {
+		const { tab } = await tabOf({ desktop: true, secrets: signedIn });
+		const all = rows(tab.getSettingDefinitions());
+		expect(all.length).toBeGreaterThan(20);
+		for (const { def } of all) expect(def).not.toHaveProperty('id');
+		const keys = all.map(({ group, def }) => `${group}/${def.control?.key ?? def.name}`).filter((key) => !key.endsWith('/'));
+		expect(keys).toEqual([...new Set(keys)]);
+	});
+
+	it('shows the rows of the chosen upload method and stores a new choice on this device', async () => {
+		const { tab, storage, harness } = await tabOf({ desktop: true, storage: { [LS_UPLOAD_MODE]: 'cloud' } });
+		expect(shown(tab)).not.toContain('remote');
+		expect(shown(tab)).not.toContain('coreCommand');
+		const before = harness.updates;
+		await tab.setControlValue('uploadMode', 'core');
+		expect(storage.get(LS_UPLOAD_MODE)).toBe('core');
+		// The PicGo Cloud description depends on the method.
+		expect(harness.updates).toBe(before + 1);
+		expect(shown(tab)).toEqual(expect.arrayContaining(['coreCommand', 'coreConfig', t('route.check')]));
+		await tab.setControlValue('uploadMode', 'app');
+		expect(shown(tab)).toEqual(expect.arrayContaining(['remote', t('route.route'), t('route.secretLabel'), t('route.check')]));
+		expect(shown(tab)).not.toContain('coreCommand');
+		await tab.setControlValue('remote', true);
+		expect(storage.get(LS_REMOTE)).toBe(true);
+		expect(shown(tab)).toEqual(expect.arrayContaining([t('remote.route'), t('remote.secret')]));
+		// A remote server never gets a connection check.
+		expect(shown(tab)).not.toContain(t('route.route'));
+		expect(shown(tab)).not.toContain(t('route.check'));
+		await tab.setControlValue('remote', false);
+		expect(storage.get(LS_REMOTE)).toBeNull();
+	});
+
+	it('on mobile offers PicGo Cloud and a remote PicGo server, never PicGo-Core', async () => {
+		const { tab, storage } = await tabOf({ desktop: false });
+		expect(Object.keys(control(tab, 'uploadMode').options!)).toEqual(['cloud', 'app']);
+		await tab.setControlValue('uploadMode', 'core');
+		expect(storage.get(LS_UPLOAD_MODE)).toBe('cloud');
+		await tab.setControlValue('uploadMode', 'app');
+		expect(shown(tab)).toContain(t('remote.route'));
+		expect(shown(tab)).not.toContain('remote');
+	});
+
+	it('stores the PicGo-Core command trimmed, and the default when empty', async () => {
+		const { tab, storage } = await tabOf({ desktop: true, storage: { [LS_UPLOAD_MODE]: 'core' } });
+		await tab.setControlValue('coreCommand', '  /opt/picgo  ');
+		expect(storage.get(LS_CORE_COMMAND)).toBe('/opt/picgo');
+		await tab.setControlValue('coreCommand', ' ');
+		expect(storage.get(LS_CORE_COMMAND)).toBeNull();
+		expect(tab.getControlValue('coreCommand')).toBe('picgo');
+	});
+
+	it('keeps invalid image options out of storage', async () => {
+		const { tab, storage } = await tabOf({ desktop: true });
+		expect(control(tab, 'image.folder').validate!('../x' as never)).toBe(t('auto.invalid'));
+		expect(control(tab, 'image.folder').validate!('Web/Clips' as never)).toBeFalsy();
+		await tab.setControlValue('image.folder', '.hidden');
+		await tab.setControlValue('image.temporary', 'a//b');
+		await tab.setControlValue('image.delay', 50);
+		await tab.setControlValue('image.width', 1.5);
+		await tab.setControlValue('image.description', 'other');
+		await tab.setControlValue('image.paste', 'yes');
+		expect(storage.get(OPTIONS_KEY)).toBeUndefined();
+		await tab.setControlValue('image.delay', 3000);
+		await tab.setControlValue('image.paste', true);
+		expect(storage.get(OPTIONS_KEY)).toMatchObject({ delay: 3000, paste: true });
+		expect(tab.getControlValue('image.delay')).toBe(3000);
+	});
+
+	it('turns the clipping watcher off when its folder changes', async () => {
+		const { tab, storage, harness } = await tabOf({ desktop: true, storage: { [OPTIONS_KEY]: { clipper: true, folder: 'Clippings' } } });
+		const before = harness.updates;
+		await tab.setControlValue('image.folder', 'Web');
+		expect(storage.get(OPTIONS_KEY)).toMatchObject({ folder: 'Web', clipper: false });
+		expect(harness.updates).toBe(before + 1);
+	});
+
+	it('re-renders when the sign-in state changes', async () => {
+		const harness = await exercise({ desktop: false, secrets: signedIn });
+		expect(harness.updates).toBeGreaterThan(0);
 	});
 });
 
