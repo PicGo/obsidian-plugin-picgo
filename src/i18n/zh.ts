@@ -206,4 +206,5 @@ export const zh = {
 	'route.connected': '✅ 已连接 PicGo 桌面端。{{routes}}',
 	'core.notFound': '❌ PicGo-Core 无法使用。{{reason}}',
 	'route.checkFailed': '❌ {{reason}}',
+	'core.checkFailed': 'PicGo-Core 检测失败：{{reason}}',
 } satisfies Record<MessageKey, string>;

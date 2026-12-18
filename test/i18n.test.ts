@@ -58,4 +58,13 @@ describe('i18n', () => {
 		expect(t('settings.signedOut')).toBe('❌ Not signed in.');
 		expect(t('settings.signedOutResumable').startsWith('❌ ')).toBe(true);
 	});
+
+	it('tells a PicGo-Core check failure from an upload failure', () => {
+		setLocale('zh');
+		expect(t('core.checkFailed', { reason: 'exec: node: not found' })).toBe('PicGo-Core 检测失败：exec: node: not found');
+		expect(t('route.coreFailed', { reason: 'x' })).toBe('PicGo-Core 上传失败：x');
+		setLocale('en');
+		expect(t('core.checkFailed', { reason: 'x' })).toBe('PicGo-Core check failed: x');
+		expect(t('route.coreFailed', { reason: 'x' })).toBe('PicGo-Core upload failed: x');
+	});
 });

@@ -207,4 +207,5 @@ export const en = {
 	'route.connected': '✅ Connected to the PicGo app. {{routes}}',
 	'core.notFound': '❌ PicGo-Core is not working. {{reason}}',
 	'route.checkFailed': '❌ {{reason}}',
+	'core.checkFailed': 'PicGo-Core check failed: {{reason}}',
 };

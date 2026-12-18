@@ -166,7 +166,8 @@ export function coreSettingsUi(el: HTMLElement, session: Session): void {
 			} catch (error) {
 				const reason = error instanceof CoreError ? error.reason : t('route.coreMissing');
 				status.setDesc(t('core.notFound', { reason }));
-				showNotice(t('route.coreFailed', { reason }));
+				// A check, not an upload: its own wording.
+				showNotice(t('core.checkFailed', { reason }));
 			}
 		}),
 	);
