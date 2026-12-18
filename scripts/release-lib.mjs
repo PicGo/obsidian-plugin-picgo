@@ -1,8 +1,7 @@
 // Release helpers shared by `pnpm release` (local version bump) and the release workflow (packaging).
-// Plain Node and fflate only, so neither step needs Python or a system zip tool.
+// Plain Node only, so neither step needs Python or a system tool.
 import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { unzipSync, zipSync } from 'fflate';
 
 export const PLUGIN_ID = 'picgo';
 
@@ -79,25 +78,9 @@ export function checkVersionFiles(root, tag) {
 	if (manifest.id !== PLUGIN_ID) throw new Error('Plugin id must match the picgo/ installation directory');
 }
 
-/** Checks that the archive holds exactly `picgo/<name>` for each file, byte for byte. */
-export function verifyArchive(archivePath, files) {
-	let entries;
-	try {
-		entries = unzipSync(new Uint8Array(readFileSync(archivePath)));
-	} catch (error) {
-		throw new Error(`Corrupt installation ZIP: ${error instanceof Error ? error.message : String(error)}`);
-	}
-	const expected = new Map(files.map((file) => [`${PLUGIN_ID}/${file.split(/[\\/]/).pop()}`, file]));
-	const names = Object.keys(entries).sort();
-	if (JSON.stringify(names) !== JSON.stringify([...expected.keys()].sort())) throw new Error('Unexpected installation ZIP entries');
-	for (const [name, file] of expected) {
-		if (!Buffer.from(entries[name]).equals(readFileSync(file))) throw new Error(`ZIP does not match standalone asset: ${name}`);
-	}
-}
-
 /**
- * Stages the release assets in a fresh `dist/`: `main.js`, `manifest.json`, `styles.css` when present, and
- * `picgo-<tag>.zip` with the same files under `picgo/`, ready to unzip into `.obsidian/plugins/`.
+ * Stages the release assets in a fresh `dist/`: `main.js`, `manifest.json` and `styles.css` when present. Nothing
+ * else: the community directory reports any other release file (such as an installation ZIP) as unsupported.
  */
 export function packageRelease(tag, root) {
 	checkVersionFiles(root, tag);
@@ -111,9 +94,5 @@ export function packageRelease(tag, root) {
 		copyFileSync(join(root, name), join(dist, name));
 		return join(dist, name);
 	});
-	const archive = join(dist, `${PLUGIN_ID}-${tag}.zip`);
-	const entries = Object.fromEntries(names.map((name) => [`${PLUGIN_ID}/${name}`, new Uint8Array(readFileSync(join(dist, name)))]));
-	writeFileSync(archive, zipSync(entries, { level: 9 }), { flag: 'wx' });
-	verifyArchive(archive, files);
-	return { archive, files };
+	return { files };
 }
