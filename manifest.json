@@ -1,7 +1,7 @@
 {
 	"id": "picgo",
 	"name": "PicGo",
-	"version": "0.1.0-alpha",
+	"version": "0.1.0",
 	"minAppVersion": "1.11.4",
 	"description": "Automatically upload images with PicGo Cloud, PicGo app, or PicGo-Core, and publish notes to PicGo Pages.",
 	"author": "PicGo",

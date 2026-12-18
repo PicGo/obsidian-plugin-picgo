@@ -1,6 +1,6 @@
 {
 	"name": "obsidian-plugin-picgo",
-	"version": "0.1.0-alpha",
+	"version": "0.1.0",
 	"private": true,
 	"description": "Official PicGo plugin for Obsidian: automatically upload images with PicGo Cloud, PicGo app, or PicGo-Core, and publish notes to PicGo Pages.",
 	"main": "main.js",
