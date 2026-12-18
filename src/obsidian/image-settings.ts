@@ -8,8 +8,11 @@ export function imageSettings(el: HTMLElement, app: App) {
 	const options = optionsOf(app);
 	const save = () => app.saveLocalStorage(OPTIONS_KEY, options);
 	new Setting(el).setName(t('auto.heading')).setHeading().setDesc(t('auto.notice'));
+	const descriptions = { mixed: 'auto.mixedDesc', network: 'auto.networkDesc', trash: 'auto.trashDesc' } as const;
 	for (const key of ['paste', 'drop', 'mixed', 'network', 'trash'] as const) {
-		new Setting(el).setName(t(`auto.${key}`)).addToggle((toggle) =>
+		const setting = new Setting(el).setName(t(`auto.${key}`));
+		if (key in descriptions) setting.setDesc(t(descriptions[key as keyof typeof descriptions]));
+		setting.addToggle((toggle) =>
 			toggle.setValue(options[key]).onChange((value) => {
 				options[key] = value;
 				save();

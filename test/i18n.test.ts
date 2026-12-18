@@ -74,4 +74,16 @@ describe('i18n', () => {
 		setLocale('en');
 		expect(t('settings.clearUploadCache')).toBe('PicGo Pages publish cache');
 	});
+
+	it('titles and explains the image automation switches', () => {
+		setLocale('zh');
+		expect(t('auto.network')).toBe('是否自动转存网络图片');
+		expect(t('auto.trash')).toBe('批量上传后清理本地原图');
+		expect(t('auto.mixedDesc')).toContain('剪贴板同时包含图片和文字');
+		setLocale('en');
+		expect(t('auto.mixed')).toBe('Upload images in mixed pastes');
+		expect(t('auto.network')).toBe('Automatically re-upload remote images');
+		expect(t('auto.trash')).toBe('Clean up local images after batch upload');
+		expect(t('auto.trashDesc')).toBe('After a manual batch upload succeeds, ask whether to move unreferenced local images to the vault trash.');
+	});
 });
