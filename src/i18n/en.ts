@@ -205,5 +205,6 @@ export const en = {
 	'settings.clearUploadCacheButton': 'Clear cache',
 	'route.checking': 'Checking…',
 	'route.connected': '✅ Connected to the PicGo app. {{routes}}',
-	'core.notFound': 'PicGo-Core is not working. {{reason}}',
+	'core.notFound': '❌ PicGo-Core is not working. {{reason}}',
+	'route.checkFailed': '❌ {{reason}}',
 };

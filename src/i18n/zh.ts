@@ -204,5 +204,6 @@ export const zh = {
 	'settings.clearUploadCacheButton': '清空缓存',
 	'route.checking': '正在检测…',
 	'route.connected': '✅ 已连接 PicGo 桌面端。{{routes}}',
-	'core.notFound': 'PicGo-Core 无法使用。{{reason}}',
+	'core.notFound': '❌ PicGo-Core 无法使用。{{reason}}',
+	'route.checkFailed': '❌ {{reason}}',
 } satisfies Record<MessageKey, string>;

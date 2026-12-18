@@ -38,7 +38,11 @@ describe('i18n', () => {
 		expect(routes).toBe('上传：PicGo 桌面端 · 发布 PicGo Pages：PicGo 桌面端');
 		expect(t('route.connected', { routes })).toBe('✅ 已连接 PicGo 桌面端。上传：PicGo 桌面端 · 发布 PicGo Pages：PicGo 桌面端');
 		expect(t('core.found', { version: '3.3.4' })).toBe('✅ PicGo-Core 3.3.4');
+		expect(t('route.checkFailed', { reason: t('route.offline') })).toBe(`❌ ${zh['route.offline']}`);
+		expect(t('core.notFound', { reason: 'x' })).toBe('❌ PicGo-Core 无法使用。x');
 		setLocale('en');
+		expect(t('route.checkFailed', { reason: t('route.secret') })).toBe(`❌ ${en['route.secret']}`);
+		expect(t('core.notFound', { reason: 'x' })).toBe('❌ PicGo-Core is not working. x');
 		expect(t('route.status', { upload: en['route.local'], pages: en['route.cloud'] })).toBe('Uploads: PicGo app · Publish PicGo Pages: PicGo Cloud');
 		expect(t('route.connected', { routes: 'x' })).toBe('✅ Connected to the PicGo app. x');
 		expect(t('core.found', { version: '3.3.4' })).toBe('✅ PicGo-Core 3.3.4');

@@ -97,7 +97,7 @@ export function appSettings(el: HTMLElement, session: Session, refresh: () => vo
 				if (!result.connected) {
 					// Never the Cloud fallback here: the check is about the PicGo app.
 					const reason = t(`route.${result.reason}`);
-					status.setDesc(reason);
+					status.setDesc(t('route.checkFailed', { reason }));
 					showNotice(reason);
 					return;
 				}
