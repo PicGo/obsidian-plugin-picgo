@@ -3,8 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { strToU8, unzipSync, zipSync } from 'fflate';
-import { checkVersion, checkVersionFiles, isPrerelease, packageRelease, syncVersion, verifyArchive } from '../scripts/release-lib.mjs';
+import { checkVersion, checkVersionFiles, isPrerelease, packageRelease, syncVersion } from '../scripts/release-lib.mjs';
 
 let root: string;
 const dist = () => join(root, 'dist');
@@ -23,17 +22,14 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
+/** The community directory flags any release asset other than main.js, manifest.json and styles.css. */
 function checkAssets(tag: string, names: string[]) {
-	const { archive } = packageRelease(tag, root);
-	expect(readdirSync(dist()).sort()).toEqual([...names, `picgo-${tag}.zip`].sort());
-	const entries = unzipSync(new Uint8Array(readFileSync(archive)));
-	expect(Object.keys(entries).sort()).toEqual(names.map((name) => `picgo/${name}`).sort());
+	const { files } = packageRelease(tag, root);
+	expect(readdirSync(dist()).sort()).toEqual([...names].sort());
+	expect(files.map((file) => file.split(/[\\/]/).pop()).sort()).toEqual([...names].sort());
 	for (const name of names) {
-		const expected = readFileSync(join(root, name));
-		expect(readFileSync(join(dist(), name)).equals(expected)).toBe(true);
-		expect(Buffer.from(entries[`picgo/${name}`]!).equals(expected)).toBe(true);
+		expect(readFileSync(join(dist(), name)).equals(readFileSync(join(root, name)))).toBe(true);
 	}
-	return entries;
 }
 
 describe('versions', () => {
@@ -82,8 +78,8 @@ describe('packageRelease', () => {
 		expect(() => packageRelease('0.1.0-alpha', root)).toThrow();
 		setVersion('0.1.0-alpha');
 		expect(() => packageRelease('0.1.0', root)).toThrow();
-		const entries = checkAssets('0.1.0-alpha', ['main.js', 'manifest.json']);
-		expect((JSON.parse(Buffer.from(entries['picgo/manifest.json']!).toString()) as { version: string }).version).toBe('0.1.0-alpha');
+		checkAssets('0.1.0-alpha', ['main.js', 'manifest.json']);
+		expect((JSON.parse(readFileSync(join(dist(), 'manifest.json'), 'utf8')) as { version: string }).version).toBe('0.1.0-alpha');
 	});
 
 	it.each([
@@ -127,26 +123,6 @@ describe('packageRelease', () => {
 		mkdirSync(dist());
 		writeFileSync(join(dist(), 'styles.css'), 'old');
 		expect(() => packageRelease('1.2.3', root)).toThrow(/dist/);
-	});
-});
-
-describe('verifyArchive', () => {
-	it('rejects a corrupt or different archive', () => {
-		const main = join(root, 'main.js');
-		const archive = join(root, 'bad.zip');
-		writeFileSync(archive, 'broken');
-		expect(() => verifyArchive(archive, [main])).toThrow(/Corrupt/);
-		const cases: Record<string, Uint8Array>[] = [
-			{ 'picgo/main.js': strToU8('wrong') },
-			{ 'main.js': strToU8('// plugin\n') },
-			{ 'picgo/main.js': strToU8('// plugin\n'), 'picgo/data.json': strToU8('extra') },
-		];
-		for (const entries of cases) {
-			writeFileSync(archive, zipSync(entries));
-			expect(() => verifyArchive(archive, [main])).toThrow();
-		}
-		writeFileSync(archive, zipSync({ 'picgo/main.js': strToU8('// plugin\n') }));
-		expect(() => verifyArchive(archive, [main])).not.toThrow();
 	});
 });
 

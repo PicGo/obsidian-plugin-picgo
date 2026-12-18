@@ -18,9 +18,9 @@
 其他安装方式：
 
 - **BRAT**（用于安装测试版和开发版）：安装 [BRAT](https://github.com/TfTHacker/obsidian42-brat) 插件，选择 **Add beta plugin**，填入 `PicGo/obsidian-plugin-picgo`。
-- **手动安装**：从 [Releases](https://github.com/PicGo/obsidian-plugin-picgo/releases) 下载 `picgo-<版本号>.zip`，不要下载 GitHub 自动生成的 **Source code (zip)**。解压到 `<Vault>/.obsidian/plugins/`，确认文件路径是 `plugins/picgo/main.js`，没有多套一层 `picgo/`。重启 Obsidian，在 **设置 → 第三方插件** 中启用 **PicGo**。
+- **手动安装**：从最新的 [Release](https://github.com/PicGo/obsidian-plugin-picgo/releases) 下载 `main.js`、`manifest.json` 和 `styles.css`（如果有），不要下载 GitHub 自动生成的 **Source code (zip)**。新建文件夹 `<Vault>/.obsidian/plugins/picgo/`，把文件放进去，确认路径是 `plugins/picgo/main.js`。重启 Obsidian，在 **设置 → 第三方插件** 中启用 **PicGo**。
 
-手动更新时，先停用 PicGo，用新 ZIP 里的插件文件覆盖旧文件，再重新启用。请保留 `data.json` 和 `picgo/` 下的其他本地文件。
+手动更新时，先停用 PicGo，用新 Release 里的文件覆盖这几个文件，再重新启用。请保留 `data.json` 和 `picgo/` 下的其他本地文件。
 
 ## 上传方式
 
@@ -85,33 +85,9 @@
 - **凭据。** 登录令牌保存在 Obsidian 的安全存储（secret storage）中，而不是插件的 `data.json`，因此 vault 同步工具不会把它带到其他设备。进行中的登录和设备名称只保存在本机（Obsidian 本地存储），同样不在 `data.json` 中。`data.json` 只包含所选环境、已上传文件的缓存（vault 路径和内容哈希 → 公开 HTTPS URL）以及最近看到的 PicGo Pages 版本。包含旧私有文件 ID 的缓存条目会被丢弃。
 - **没有客户端遥测。** 插件不收集任何分析数据。PicGo Cloud 会在服务端记录请求指标，其中包括 `X-PicGo-Client` 请求头里的插件名称和版本。详见[隐私政策](https://picgo.app/privacy/)。
 
-## 开发
+## 参与贡献
 
-需要 Node.js 22+ 和 pnpm。
-
-```bash
-pnpm install
-pnpm dev        # 监听并构建到 main.js
-pnpm build      # 类型检查 + 生产构建
-pnpm lint
-pnpm test
-```
-
-如果还想用真正的 PicGo Pages 编译器检查转换结果，把 `PICGO_HUB_DIR` 指向包含 URL 媒体编译器且已安装依赖的 PicGo Hub 仓库。如果未设置该变量，这些测试会被跳过：
-
-```bash
-PICGO_HUB_DIR=$HOME/Project/picgo-hub timeout 180 pnpm vitest run test/hub-contract.test.ts
-```
-
-手动测试构建时，把 `main.js` 和 `manifest.json` 复制到 `<Vault>/.obsidian/plugins/picgo/`。
-
-## 发布
-
-在干净的 `main` 分支上运行 `pnpm release`（和 PicGo-Core 一样通过 `@picgo/bump-version` 选择版本；`-t minor`、`-t prerelease -a`、`--version 1.2.0`、`-y`、`-d`（演练）等参数会原样传过去）。它会同步 `package.json`、`manifest.json` 和 `versions.json`（版本 → `minAppVersion`）的版本号，提交 `chore: release X.Y.Z` 并创建附注标签 `X.Y.Z`。检查提交和标签后，先推送 `main`，再推送标签（`git push origin main`、`git push origin X.Y.Z`），也可以加 `--push` 一步完成。不生成 CHANGELOG 文件，更新日志由 GitHub 自动生成。
-
-**推送新标签 `X.Y.Z` 即自动发布**，标签不带 `v` 前缀，且必须与 `manifest.json` 的版本完全一致。测试、构建和 ZIP 校验通过后，GitHub 自动生成更新日志并发布 `picgo-<版本号>.zip`，同时为 Obsidian 和 BRAT 提供独立的 `main.js`、`manifest.json` 和可选的 `styles.css`。不需要手动确认草稿。修正已发布版本时请使用新版本号。
-
-预发布版使用 `X.Y.Z-alpha` 或 `X.Y.Z-beta`，可以带序号（`X.Y.Z-alpha.1`）。GitHub 会将其标记为预发布版，不替代最新稳定版。打包步骤（`scripts/package-release.mjs`）会拒绝与三个版本文件不一致的标签。
+欢迎提交问题反馈和 Pull Request。开发、测试和发布流程见 [CONTRIBUTING.zh-CN.md](CONTRIBUTING.zh-CN.md)，安全漏洞请按 [SECURITY.md](SECURITY.md) 私下报告。
 
 ## 许可证
 

@@ -1,4 +1,4 @@
-import { Platform, Setting } from 'obsidian';
+import { Platform, type Setting, type SettingDefinitionItem } from 'obsidian';
 import { CoreError } from '../api/core';
 import { checkApp, type AppCheck } from '../api/local';
 import { t } from '../i18n';
@@ -11,28 +11,116 @@ import {
 	LS_LEGACY_PORT,
 	LS_REMOTE,
 	LS_REMOTE_ROUTE,
+	LS_UPLOAD_MODE,
 	LS_UPLOAD_ROUTE,
 	parseRemoteRoute,
 	parseUploadRoute,
+	uploadModeOf,
+	uploadModes,
 } from '../upload-mode';
+import type { ControlBinding } from './control-binding';
 import { docsDescription, showNotice } from './notices';
 import {
 	coreSettings,
 	coreUploader,
 	localRoute,
 	localServer,
+	otherModesAvailable,
 	REMOTE_SECRET_ID,
 	remoteMode,
 	routeLabel,
 	secretId,
 	unavailable,
+	uploadMode,
 	uploadRoute,
 } from './providers';
 import type { Session } from './session';
 
-function secretSetting(el: HTMLElement, session: Session, id: () => string, name: string): void {
+/**
+ * Rows of the upload method. Every row is always defined and shown only for the method chosen on this device, so
+ * a change of method only re-evaluates `visible`.
+ */
+export function uploadDefinitions(session: Session): SettingDefinitionItem[] {
+	const mode = () => uploadMode(session);
+	const local = () => mode() === 'app' && !remoteMode(session);
+	const remote = () => mode() === 'app' && remoteMode(session);
+	const core = () => mode() === 'core';
+	const options = Object.fromEntries(
+		uploadModes(Platform.isDesktop).map((option) => [
+			option,
+			t(option === 'app' && !Platform.isDesktop ? 'mode.appMobile' : `mode.${option}`),
+		]),
+	);
+	return [
+		{
+			name: t('settings.uploadMode'),
+			visible: () => otherModesAvailable(session),
+			control: { type: 'dropdown', key: 'uploadMode', options },
+		},
+		// Mobile has no PicGo app of its own, so the PicGo app method there is always a remote server.
+		{
+			name: t('remote.toggle'),
+			desc: t('remote.toggleDesc'),
+			visible: () => Platform.isDesktop && mode() === 'app',
+			control: { type: 'toggle', key: 'remote' },
+		},
+		{ name: t('route.route'), visible: local, render: (setting) => localRouteRow(setting, session) },
+		{
+			name: t('route.secretLabel'),
+			visible: local,
+			render: (setting) => secretRow(setting, session, () => secretId(localRoute(session).port)),
+		},
+		{ name: t('remote.route'), visible: remote, render: (setting) => remoteRouteRow(setting, session) },
+		{ name: t('remote.secret'), visible: remote, render: (setting) => secretRow(setting, session, () => REMOTE_SECRET_ID) },
+		{
+			name: t('core.command'),
+			desc: t('core.commandDesc'),
+			visible: core,
+			control: { type: 'text', key: 'coreCommand', placeholder: DEFAULT_CORE_COMMAND },
+		},
+		{ name: t('core.config'), desc: t('core.configDesc'), visible: core, control: { type: 'text', key: 'coreConfig' } },
+		// One row for both checks: siblings are told apart by name. A remote server never gets a connection check.
+		{
+			name: t('route.check'),
+			visible: () => local() || core(),
+			render: (setting) => (core() ? coreCheckRow(setting, session) : appCheckRow(setting, session)),
+		},
+	];
+}
+
+/** The upload method controls, kept in device local storage. A new method or server mode rebuilds the tab. */
+export function uploadBindings(session: Session): Record<string, ControlBinding> {
 	const { app } = session;
-	new Setting(el).setName(name).addText((text) => {
+	const text = (key: string, value: unknown) => {
+		if (typeof value !== 'string') return false;
+		app.saveLocalStorage(key, value.trim() || null);
+		return false;
+	};
+	return {
+		uploadMode: {
+			get: () => uploadMode(session),
+			set: (value) => {
+				// Only this choice changes the mode; signing in or out never does.
+				app.saveLocalStorage(LS_UPLOAD_MODE, uploadModeOf(value, Platform.isDesktop));
+				return true;
+			},
+		},
+		remote: {
+			get: () => remoteMode(session),
+			set: (value) => {
+				if (typeof value !== 'boolean') return false;
+				app.saveLocalStorage(LS_REMOTE, value || null);
+				return true;
+			},
+		},
+		coreCommand: { get: () => coreSettings(session).command, set: (value) => text(LS_CORE_COMMAND, value) },
+		coreConfig: { get: () => coreSettings(session).config, set: (value) => text(LS_CORE_CONFIG, value) },
+	};
+}
+
+function secretRow(setting: Setting, session: Session, id: () => string): void {
+	const { app } = session;
+	setting.addText((text) => {
 		text.inputEl.type = 'password';
 		text.inputEl.autocomplete = 'off';
 		text.inputEl.onfocus = () => text.setValue(app.secretStorage.getSecret(id()) ?? '');
@@ -45,44 +133,26 @@ function secretSetting(el: HTMLElement, session: Session, id: () => string, name
 	});
 }
 
-/** Upload route, server secret and connection check of the PicGo app, on this computer or a remote one. */
-export function appSettings(el: HTMLElement, session: Session, refresh: () => void): void {
+/** Upload route of the PicGo app on this computer. Stored when the field is left, as a normalized loopback URL. */
+function localRouteRow(setting: Setting, session: Session): void {
 	const { app } = session;
-	const remote = remoteMode(session);
-	if (Platform.isDesktop) {
-		new Setting(el)
-			.setName(t('remote.toggle'))
-			.setDesc(t('remote.toggleDesc'))
-			.addToggle((toggle) =>
-				toggle.setValue(remote).onChange((value) => {
-					app.saveLocalStorage(LS_REMOTE, value || null);
-					refresh();
-				}),
-			);
-	}
-	if (remote) {
-		remoteSettings(el, session);
-		return;
-	}
-	new Setting(el)
-		.setName(t('route.route'))
-		.setDesc(docsDescription(t('route.routeDesc'), 'serverUpload'))
-		.addText((text) => {
-			text.setPlaceholder(DEFAULT_UPLOAD_ROUTE).setValue(localRoute(session).href);
-			text.inputEl.onchange = () => {
-				const route = parseUploadRoute(text.getValue() || DEFAULT_UPLOAD_ROUTE);
-				if (!route) {
-					showNotice(t('route.routeInvalid'));
-					text.setValue(localRoute(session).href);
-					return;
-				}
-				app.saveLocalStorage(LS_UPLOAD_ROUTE, route.href);
-				app.saveLocalStorage(LS_LEGACY_PORT, null);
-				text.setValue(route.href);
-			};
-		});
-	secretSetting(el, session, () => secretId(localRoute(session).port), t('route.secretLabel'));
-	const status = new Setting(el).setName(t('route.check'));
+	setting.setDesc(docsDescription(t('route.routeDesc'), 'serverUpload')).addText((text) => {
+		text.setPlaceholder(DEFAULT_UPLOAD_ROUTE).setValue(localRoute(session).href);
+		text.inputEl.onchange = () => {
+			const route = parseUploadRoute(text.getValue() || DEFAULT_UPLOAD_ROUTE);
+			if (!route) {
+				showNotice(t('route.routeInvalid'));
+				text.setValue(localRoute(session).href);
+				return;
+			}
+			app.saveLocalStorage(LS_UPLOAD_ROUTE, route.href);
+			app.saveLocalStorage(LS_LEGACY_PORT, null);
+			text.setValue(route.href);
+		};
+	});
+}
+
+function appCheckRow(status: Setting, session: Session): void {
 	status.addButton((button) =>
 		button.setButtonText(t('route.check')).onClick(() =>
 			session.attempt('probe', async () => {
@@ -113,9 +183,8 @@ export function appSettings(el: HTMLElement, session: Session, refresh: () => vo
  * A PicGo server on another computer. It only ever receives the files to upload, as multipart form data; this
  * plugin never sends it a heartbeat, a probe or a page request, so there is no connection check.
  */
-function remoteSettings(el: HTMLElement, session: Session): void {
+function remoteRouteRow(route: Setting, session: Session): void {
 	const { app } = session;
-	const route = new Setting(el).setName(t('remote.route'));
 	const describe = () => {
 		const current = uploadRoute(session);
 		route.setDesc(current && insecureRemote(current) ? t('remote.insecure') : docsDescription(t('remote.routeDesc'), 'serverUpload'));
@@ -136,27 +205,9 @@ function remoteSettings(el: HTMLElement, session: Session): void {
 			describe();
 		};
 	});
-	secretSetting(el, session, () => REMOTE_SECRET_ID, t('remote.secret'));
 }
 
-/** Command and configuration file of PicGo-Core. */
-export function coreSettingsUi(el: HTMLElement, session: Session): void {
-	const { app } = session;
-	new Setting(el)
-		.setName(t('core.command'))
-		.setDesc(t('core.commandDesc'))
-		.addText((text) => {
-			text.setPlaceholder(DEFAULT_CORE_COMMAND).setValue(coreSettings(session).command);
-			text.inputEl.onchange = () => app.saveLocalStorage(LS_CORE_COMMAND, text.getValue().trim() || null);
-		});
-	new Setting(el)
-		.setName(t('core.config'))
-		.setDesc(t('core.configDesc'))
-		.addText((text) => {
-			text.setValue(coreSettings(session).config);
-			text.inputEl.onchange = () => app.saveLocalStorage(LS_CORE_CONFIG, text.getValue().trim() || null);
-		});
-	const status = new Setting(el).setName(t('route.check'));
+function coreCheckRow(status: Setting, session: Session): void {
 	status.addButton((button) =>
 		button.setButtonText(t('route.check')).onClick(async () => {
 			status.setDesc(t('route.checking'));

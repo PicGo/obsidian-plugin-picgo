@@ -18,9 +18,9 @@ Install PicGo from the community plugins directory. In Obsidian, open **Settings
 Other ways to install it:
 
 - **BRAT**, for test and development builds. Install the [BRAT](https://github.com/TfTHacker/obsidian42-brat) plugin, choose **Add beta plugin** and enter `PicGo/obsidian-plugin-picgo`.
-- **Manually.** Download `picgo-<version>.zip` from [Releases](https://github.com/PicGo/obsidian-plugin-picgo/releases), not GitHub’s **Source code (zip)**. Extract it into `<Vault>/.obsidian/plugins/`. Check that `main.js` is at `plugins/picgo/main.js`, not `plugins/picgo/picgo/main.js`. Restart Obsidian and enable **PicGo** under **Settings → Community plugins**.
+- **Manually.** From the latest [release](https://github.com/PicGo/obsidian-plugin-picgo/releases), download `main.js`, `manifest.json` and `styles.css` (when the release has one), not GitHub’s **Source code (zip)**. Create the folder `<Vault>/.obsidian/plugins/picgo/` and put the files in it, so that `main.js` is at `plugins/picgo/main.js`. Restart Obsidian and enable **PicGo** under **Settings → Community plugins**.
 
-To update manually, disable PicGo, replace the plugin files with the files from the new ZIP, and enable it again. Keep `data.json` and the rest of your existing `picgo/` folder.
+To update manually, disable PicGo, replace these files with the ones from the new release, and enable it again. Keep `data.json` and the rest of your existing `picgo/` folder.
 
 ## Upload method
 
@@ -85,33 +85,9 @@ After deleting uploaded files from the album, use **Clear cache** under **PicGo 
 - **Credentials.** Your sign-in token is stored with Obsidian's secret storage, not in the plugin's `data.json`, so vault sync tools do not carry it to other devices. A sign-in in progress and the device name are kept on this device only (Obsidian local storage), also outside `data.json`. `data.json` holds only the environment, a cache of uploaded files (vault path and content hash → public HTTPS URL) and the last page versions seen. Old cache entries containing private file IDs are discarded.
 - **No client-side telemetry.** The plugin collects no analytics. PicGo Cloud records server-side request metrics, including the plugin name and version sent in the `X-PicGo-Client` header. See the [privacy policy](https://picgo.app/privacy/).
 
-## Development
+## Contributing
 
-Requires Node.js 22+ and pnpm.
-
-```bash
-pnpm install
-pnpm dev        # watch build into main.js
-pnpm build      # typecheck + production build
-pnpm lint
-pnpm test
-```
-
-To also check converted notes against the real page compiler, point `PICGO_HUB_DIR` at a PicGo Hub checkout with the URL media compiler and its dependencies installed. If the variable is unset, these tests are skipped:
-
-```bash
-PICGO_HUB_DIR=$HOME/Project/picgo-hub timeout 180 pnpm vitest run test/hub-contract.test.ts
-```
-
-For a manual test build, copy `main.js` and `manifest.json` to `<Vault>/.obsidian/plugins/picgo/`.
-
-## Release
-
-On a clean `main`, run `pnpm release` (the same version prompt as PicGo-Core, through `@picgo/bump-version`; options such as `-t minor`, `-t prerelease -a`, `--version 1.2.0`, `-y` and `-d` for a dry run are passed on). It sets the version in `package.json`, `manifest.json` and `versions.json` (version → `minAppVersion`), commits `chore: release X.Y.Z` and creates the annotated tag `X.Y.Z`. Check the commit and the tag, then push `main` first and the tag second (`git push origin main`, `git push origin X.Y.Z`), or add `--push` to do both. No changelog file is written; GitHub generates the release notes.
-
-**Pushing a new `X.Y.Z` tag publishes automatically.** The tag must match `manifest.json` exactly, with no `v` prefix. After tests, build and ZIP verification, GitHub publishes generated release notes, `picgo-<version>.zip`, and separate `main.js`, `manifest.json` and optional `styles.css` assets for Obsidian and BRAT. No draft approval is needed. Use a new version for corrections.
-
-Pre-releases use `X.Y.Z-alpha` or `X.Y.Z-beta`, optionally numbered (`X.Y.Z-alpha.1`). GitHub marks them as pre-releases, not the latest stable release. The packaging step (`scripts/package-release.mjs`) refuses a tag that does not match all three version files.
+Bug reports and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for development, tests and the release process, and [SECURITY.md](SECURITY.md) to report a vulnerability privately.
 
 ## License
 
