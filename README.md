@@ -2,93 +2,64 @@
 
 English | [简体中文](README.zh-CN.md)
 
-Manage images in Obsidian with PicGo and publish notes to [PicGo Pages](https://docs.picgo.app/cloud/pages) on [PicGo Cloud](https://cloud.picgo.app).
+Upload and manage images in Obsidian with PicGo, and publish notes directly to [PicGo Pages](https://docs.picgo.app/cloud/pages) on [PicGo Cloud](https://cloud.picgo.app).
 
-## What it does
+## Features
 
-- Converts the current note (embeds, callouts, wikilinks) into Markdown that PicGo Cloud can render.
-- Shows which files need uploading before you confirm. Once uploaded to PicGo Cloud, anyone with the file link can open them.
-- Publishes the note to PicGo Pages and copies its link.
-- Lets you update it or withdraw it from PicGo Pages later from the same note.
+- **Auto-upload images**: Automatically upload pasted or dropped images, or batch-upload, download, and rehost images in a note.
+- **One-click PicGo Pages**: Convert your note (embeds, callouts, wikilinks), upload its media, publish to [PicGo Pages](https://docs.picgo.app/cloud/pages), and copy the link—then update or withdraw anytime.
+- **Flexible upload backends**: Works with PicGo Cloud, the PicGo desktop app (local or remote server), and PicGo-Core CLI.
 
-## Install
+## Installation
 
-Install PicGo from the community plugins directory. In Obsidian, open **Settings → Community plugins**, turn on community plugins if asked, choose **Browse**, search for **PicGo** and select **Install**, then **Enable**. You can also open the [PicGo page in the community directory](https://community.obsidian.md/plugins/picgo) and choose **Add to Obsidian**.
+### Obsidian Community Plugins (Recommended)
 
-Other ways to install it:
+Open **Settings → Community plugins → Browse**, search for **PicGo**, click **Install**, and enable it—or open the [PicGo community plugin page](https://community.obsidian.md/plugins/picgo) and click **Add to Obsidian**.
 
-- **BRAT**, for test and development builds. Install the [BRAT](https://github.com/TfTHacker/obsidian42-brat) plugin, choose **Add beta plugin** and enter `PicGo/obsidian-plugin-picgo`.
-- **Manually.** From the latest [release](https://github.com/PicGo/obsidian-plugin-picgo/releases), download `main.js`, `manifest.json` and `styles.css` (when the release has one), not GitHub’s **Source code (zip)**. Create the folder `<Vault>/.obsidian/plugins/picgo/` and put the files in it, so that `main.js` is at `plugins/picgo/main.js`. Restart Obsidian and enable **PicGo** under **Settings → Community plugins**.
+### Alternative Methods
 
-To update manually, disable PicGo, replace these files with the ones from the new release, and enable it again. Keep `data.json` and the rest of your existing `picgo/` folder.
+- **BRAT** (beta / dev builds): Install [BRAT](https://github.com/TfTHacker/obsidian42-brat), choose **Add beta plugin**, and enter `PicGo/obsidian-plugin-picgo`.
+- **Manual**: Download `main.js`, `manifest.json`, and `styles.css` (if present) from the [latest release](https://github.com/PicGo/obsidian-plugin-picgo/releases) into `<Vault>/.obsidian/plugins/picgo/`, then restart Obsidian and enable **PicGo**.
 
-## Upload method
+## Upload Methods
 
-Choose **Upload images with** in the plugin settings. Each device keeps its own choice, and signing in or out never changes it.
+Choose **Upload images with** in plugin settings (saved per device):
 
-- **PicGo Cloud account** (default): images go to your PicGo Cloud album and pages are published with the account you sign in to in the plugin.
-- **PicGo app**: images go to the image host configured in the PicGo desktop app. Start PicGo with its server enabled and set the **PicGo server upload route** (default `http://127.0.0.1:36677/upload`; see [Server upload options](https://docs.picgo.app/gui/guide/advance#server-upload-options)). Add `?uploader=…&configName=…` (or `configId`) to use an image host other than PicGo's default. Only addresses on this computer are accepted, unless remote server mode is on. Set the optional server secret and use **Check connection**. Pages are published through PicGo 3.1+ when it is signed in to PicGo Cloud, otherwise through the plugin account. If the app is not running, image uploads stop with a message instead of going elsewhere; a page can still be published with the plugin account, and the confirmation shows where its files go.
-- **Remote server mode** (part of **PicGo app**; on mobile, the method is called **Remote PicGo server**): when the PicGo server runs on another computer, enter its upload route, `http://` or `https://`, with the same query parameters. Images are sent to it as multipart form data (the `files` field PicGo's server reads), with the separate remote server secret in `X-PicGo-Secret`. The plugin sends that server nothing else: no heartbeat, no connection check and no page request, so pages are published with the plugin account. Over `http://` images and the secret travel unencrypted, and the settings say so; use `https://` outside your own network. On desktop redirects are never followed; on mobile Obsidian's request API follows them, so enter the final address.
-- **PicGo-Core**: images are uploaded by the `picgo` command line with its configuration file (`picgo upload --format json`; versions before 3.0 are read from their normal output). Enter the full path of `picgo` if Obsidian cannot find it. Pages are published with the plugin account.
+| Method | Platform | Best for | Setup |
+| --- | --- | --- | --- |
+| **PicGo Cloud** *(default)* | Desktop & Mobile | Out-of-the-box image uploads and PicGo Pages | Sign in to your [PicGo Cloud](https://cloud.picgo.app) account in settings. |
+| **PicGo app** | Desktop *(Remote mode also on Mobile)* | Using image hosts configured in the PicGo desktop app | Enable PicGo Server (default `http://127.0.0.1:36677/upload`; supports query params like `?uploader=…&configName=…`, see [Server upload options](https://docs.picgo.app/gui/guide/advance#server-upload-options)). Enable **Remote server mode** if the server runs on another machine. |
+| **PicGo-Core** | Desktop | Uploading via the `picgo` CLI and its config | Ensure `picgo` is in your `PATH` or enter its full path in settings. |
 
-A desktop where an earlier version had a saved server port or secret starts with **PicGo app**, and that port becomes the upload route; every other device starts with **PicGo Cloud account**.
+> **Tip:** Publishing to PicGo Pages uses a PicGo Cloud account (either signed in via PicGo 3.1+ desktop app or directly in the plugin). Clear **PicGo Pages publish cache** in settings after changing your image host or deleting files from your album.
 
-When something needs the PicGo Cloud account and you are not signed in (publishing or withdrawing a page in any method, or uploading with the Cloud method), a dialog explains why and offers **Sign in** or **Sign in with a code**. After the browser sign-in returns to Obsidian, the publish continues by itself and still shows its confirmation. Automatic uploads show a notice with a **Sign in** button instead, and keep the image in the vault. Once a transfer starts it is never silently replayed elsewhere. Clear the PicGo Pages publish cache after changing the image host.
-
-## Commands
-
-Run these from the command palette; they apply to the current note.
-
-- **Publish current note to PicGo Pages**: convert, upload files, publish and copy the link.
-- **Copy PicGo Pages link**
-- **Open PicGo Pages in browser**
-- **Edit in PicGo Cloud**: open it in the PicGo Cloud editor.
-- **Withdraw from PicGo Pages**: take it offline; the note and its link are kept.
-
-**Publish to PicGo Pages** is also in the file menu (right-click a note in the file explorer) and in the editor menu.
+## Usage
 
 ### Images
 
-Use **Upload images in this note**, **Download images in this note**, **Rehost remote images in this note**, or **Insert uploaded images from files**. Right-click a vault image to upload it and update references in the active note or copy the link. Only successful transfers replace references; shared definitions are not rewritten. With **Clean up local images after upload** on, a manual upload of vault images (a batch or a single image) that fully succeeds asks whether to delete original files that are no longer referenced, following the **Deleted files** setting in Obsidian (system trash, vault trash or permanent).
+- **Auto-upload on paste or drop**: Off by default. Enable it per device in settings—images show an `![PicGo Uploading… id]()` placeholder right away and swap to the uploaded link once done, so you can keep writing. You can also opt in to mixed pastes, remote image rehosting, Web Clipper folder watching (`Clippings/`), and cleaning up unreferenced local originals after manual uploads.
+- **Commands** (from the command palette):
+  - **Upload images in this note** / **Download images in this note** / **Rehost remote images in this note**
+  - **Insert uploaded images from files**
+  - Right-click any image in the vault to upload it and update references or copy its link.
+- **Per-note opt-out**: Add `picgo-auto-upload: false` to a note's frontmatter to disable automatic uploads for that note (manual commands still work).
 
-Automatic actions default to off and are enabled per device. Enable paste or drop to upload without a per-file dialog. Each image appears as an `![PicGo Uploading… id]()` placeholder at once and is replaced by its link when the upload finishes, so you can keep writing; an image that cannot be uploaded is saved in the vault instead. **Upload images in mixed pastes** and **Automatically re-upload remote images** are separate opt-ins. Exclude domains using commas; subdomains are included. Use `picgo-auto-upload: false` in frontmatter to opt a note out (also accepts `image-auto-upload-pro` and `image-auto-upload`, in that order). Explicit commands remain available.
+### PicGo Pages
 
-For Web Clipper, enable remote rehosting and the clipping watcher. Creating or editing a note under `Clippings/` processes **all** eligible remote images after 1500 ms, including old links. Configure the folder and delay in settings. Batch rehosting stages downloads in `picgo-temp/` (earlier versions used `image-auto-upload-temp/`; that default moves to `picgo-temp/` automatically); failed transfers may leave local copies. Downloads require supported raster images over HTTPS without redirects. On mobile, sites must also permit cross-origin access. Automatic actions never publish a page.
+Run from the command palette (or right-click a note and choose **Publish to PicGo Pages**):
 
-## What happens before you confirm
+- **Publish current note to PicGo Pages** — Preview files to upload and formatting differences, confirm to publish or update, and copy the link.
+- **Copy PicGo Pages link** / **Open PicGo Pages in browser** / **Edit in PicGo Cloud**
+- **Withdraw from PicGo Pages** — Take the published note offline while keeping your local note and link intact.
 
-Before you confirm, the plugin converts the note locally and checks which referenced images, videos and audio files need uploading. It only makes read-only requests to check whether the pages service is available and, if the note is already linked to a page, to look up its public URL. No note content or attachments are sent, and nothing is written to PicGo Cloud or your vault. If you cancel this dialog, nothing is published or uploaded.
+> **Note:** Max single file size is 100 MiB (subject to your PicGo Cloud plan limits). Unsupported Obsidian syntax (such as math, Mermaid, Dataview, highlights, or embedded notes) is converted cleanly and summarized before you confirm.
 
-Only after you confirm does the plugin create or reuse the page, upload files that are not already cached, save the draft and publish the page. Files already uploaded to your PicGo Cloud album stay there and remain accessible to anyone with their links if publishing fails or you cancel at a later prompt. Withdrawing the page does not remove the files either. You can delete them from your album in the PicGo Cloud portal. If an online page still references a file, withdraw the page or remove the reference before deleting the file.
+## Privacy & Network
 
-After deleting uploaded files from the album, use **Clear cache** under **PicGo Pages publish cache** in the PicGo plugin settings before publishing again.
+- **No telemetry**: The plugin collects no analytics or tracking data.
+- **Explicit network use**: Files and notes are only sent when you confirm a publish, run a command, or enable auto-upload—to your chosen image host / PicGo server, or to PicGo Cloud (`cloud.picgo.app`, `api.picgo.app`, and its upload storage URLs). Anyone with an uploaded file's link can open it; withdrawing from PicGo Pages does not delete uploaded files from your album.
+- **Accounts & credentials**: PicGo Pages and Cloud uploads require a PicGo Cloud account (some features and higher limits require a paid plan). Tokens and server secrets are stored in Obsidian's secret storage, never in `data.json`. See the [PicGo Privacy Policy](https://picgo.app/privacy/).
 
-## Limitations
+## Contributing & License
 
-- **The pages service can be unavailable.** Pages are open to every PicGo Cloud account; if the service is down, publishing shows "The pages service is temporarily unavailable. Try again later."
-- **File size.** A single file can be at most 100 MiB in the plugin (the whole file is read into memory, which matters on mobile). Your plan may set a lower single-file limit, and total storage is limited by plan.
-- **Title and language.** Obsidian shows the file name above a note, but a page shows only its Markdown. When the note does not start with a level-one heading (and has none with the same text as the title), the page starts with `# <title>`, using the `title` property or the file name. When the note has no `lang` property, the page gets one inferred from its text (Chinese, Japanese, Korean) or else from the Obsidian language. Neither is written to your note.
-- **Unsupported syntax is converted, not dropped silently.** Highlights, math, diagrams, Dataview queries, image sizes, embedded notes, PDFs and other unsupported embeds, links to unpublished notes or to headings, and foldable or nested callouts degrade to plain text, code or simpler Markdown. Before anything is published, the confirmation dialog lists what will look different, and names the linked notes that are not published (up to five, then how many more). Removed comments are not listed: they are private by design. Without other differences the section is not shown.
-
-## Disclosures
-
-- **Accounts.** A Cloud account is needed for Pages and direct uploads, not for local third-party uploads or downloads. Some features and higher limits require a paid plan.
-- **Network use.** Commands, connection checks and enabled automatic actions can contact your local PicGo server, its configured third-party host (via PicGo), remote image hosts for downloads and rehosting, and PicGo Cloud:
-  - `cloud.picgo.app` for the sign-in page;
-  - `api.picgo.app` for the API (sign-in, pages, and public uploads via `POST /api/upload/presign` and `POST /api/album-items/complete`);
-  - the storage address the API returns for each file you upload (a pre-signed URL; the file is sent there directly).
-
-  The plugin always uses PicGo Cloud; there is no environment setting. For development only, setting `"environment": "staging"` in the plugin's `data.json` (with Obsidian closed) switches to `dev-cloud.picgo.app` for sign-in and `dev-api.picgo.app` for the API, uploads only through that account, and shows a **Switch to PicGo Cloud** button in the settings to go back.
-- **What is sent.** After you confirm, the plugin uploads the referenced files that are not already cached and sends the note title and converted Markdown, which contains the media URLs. Anyone with the link to an uploaded file can open it, even if you stop publishing after upload. The page draft always carries a fixed `picgo-client: obsidian` marker (it is not written to your note). When you sign in, your device name (by default generated from the platform, and you can change it) is sent to PicGo Cloud with the token exchange (`POST /api/tokens/exchange`) and shown in the list of signed-in devices in the PicGo Cloud portal. `%%comments%%`, HTML comments and unreferenced files are not sent. The only frontmatter properties from the note that are sent are the title and page options (`lang`, `template`, `font`, `outline`).
-- **Vault changes.** Image commands and enabled automation can insert or replace image links and create attachments. Publishing does not rewrite the body. After confirmation, direct publishing writes `picgo-page` before page creation; the desktop app provides the ID after saving a draft. `picgo-url` is added after publishing. The desktop integration temporarily writes a converted Markdown file under the plugin's `staging/` directory, which sync tools may copy. If a save is interrupted, check My pages before creating another page. Withdrawing does not delete uploaded files; manage those at the actual image host.
-- **Device settings.** The optional server secret uses Obsidian secret storage separately from Cloud. Local storage holds the upload method, the upload route, the PicGo-Core command and configuration file, automation preferences, recent uploaded URLs and pending page recovery IDs.
-- **Credentials.** Your sign-in token is stored with Obsidian's secret storage, not in the plugin's `data.json`, so vault sync tools do not carry it to other devices. A sign-in in progress and the device name are kept on this device only (Obsidian local storage), also outside `data.json`. `data.json` holds only the environment, a cache of uploaded files (vault path and content hash → public HTTPS URL) and the last page versions seen. Old cache entries containing private file IDs are discarded.
-- **No client-side telemetry.** The plugin collects no analytics. PicGo Cloud records server-side request metrics, including the plugin name and version sent in the `X-PicGo-Client` header. See the [privacy policy](https://picgo.app/privacy/).
-
-## Contributing
-
-Bug reports and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for development, tests and the release process, and [SECURITY.md](SECURITY.md) to report a vulnerability privately.
-
-## License
-
-[MIT](LICENSE)
+Contributions and bug reports are welcome—see [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md). Licensed under [MIT](LICENSE).
